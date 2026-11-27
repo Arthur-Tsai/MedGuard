@@ -1,0 +1,48 @@
+# ---- 機密：絕對不能進 repo ----
+GPU server.txt
+*server*.txt
+.env
+.env.*
+*.pem
+*.key
+**/secrets/
+# Ed25519 測試用私鑰（公鑰可以 commit，私鑰不行）
+keys/*_private*
+
+# ---- 大型資料與模型（各自放本機或伺服器家目錄）----
+data/
+models/
+*.dcm
+*.DCM
+*.gguf
+*.safetensors
+*.bin
+*.nii
+*.nii.gz
+hf_cache/
+
+# ---- 實驗原始輸出（只 commit 彙整後的小檔）----
+runs/
+results/raw/
+*.jsonl
+!results/summary/*.jsonl
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+.pytest_cache/
+
+# ---- 系統與編輯器 ----
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+~$*.docx
+
+# ---- Claude Code 個人設定（共用設定放 .claude/settings.json）----
+.claude/settings.local.json
+CLAUDE.local.md

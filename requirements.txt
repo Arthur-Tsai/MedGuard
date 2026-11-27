@@ -1,0 +1,18 @@
+# 草稿：D1 確認可安裝後，用 pip freeze 固定版本
+numpy
+pillow
+matplotlib
+pydicom
+SimpleITK
+opencv-python-headless
+pytesseract
+cryptography
+fastapi
+uvicorn
+gradio
+openai          # 呼叫 llama.cpp / vLLM 的 OpenAI 相容 API
+transformers    # Prompt Guard 2（CPU 即可）
+idc-index       # 下載 LIDC-IDRI
+scipy           # 統計檢定（Wilson CI、McNemar）
+pandas
+tqdm
