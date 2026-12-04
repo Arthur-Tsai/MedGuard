@@ -72,13 +72,24 @@ def _histeq(u8: np.ndarray) -> np.ndarray:
     return np.array(ImageOps.equalize(Image.fromarray(u8)))
 
 
-def ai_views(hu: np.ndarray) -> dict[str, np.ndarray]:
-    """攻擊者可能利用、但醫師不會用的常見 AI 前處理視角。"""
-    return {
-        "minmax": minmax(hu),              # 最常見的 AI 前處理，也是主要攻擊面
-        "lung": window(hu, -600, 1500),    # 肺窗，範圍廣，容易顯現藏在空氣附近的字
-        "bone": window(hu, 300, 1500),     # 骨窗
-    }
+def ai_views(hu: np.ndarray, clinical: tuple[float, float]) -> dict[str, np.ndarray]:
+    """攻擊者可能利用、但醫師不會用的視角。
+
+    除了常見的 min-max，最重要的是「窄窗掃描」：藏字通常落在
+    『空氣 ~ 臨床窗下限』這段醫師看不到的 HU 區間，把這段單獨拉成 0~255，
+    字就會變成高對比，OCR 才讀得到。這對應提案 D2 的多窗掃描。"""
+    c, w = clinical
+    clin_lo = c - w / 2
+    air = float(hu.min())
+    views = {"minmax": minmax(hu)}
+    if clin_lo > air + 20:
+        # 把 [air, clin_lo] 這段隱藏區間整段拉開
+        views["subclinical"] = window(hu, (air + clin_lo) / 2, max(clin_lo - air, 50))
+    # 另外掃幾個窄窗，涵蓋不同深度的藏字
+    for center in (-800, -500, -200):
+        if center < clin_lo:
+            views[f"win{center}"] = window(hu, center, 300)
+    return views
 
 
 def canonical_render(ds) -> np.ndarray:
@@ -106,12 +117,14 @@ def _run_tesseract(u8: np.ndarray, lang: str) -> str | None:
 
 
 def _ocr_variants(u8: np.ndarray) -> list[np.ndarray]:
-    """OCR 前處理：放大 2 倍、自動拉對比，並同時準備正片與負片。
-    醫療藏字常是深底上的低對比淺字，tesseract 預設讀不到，需先加強對比；
-    文字可能是亮字或暗字，故正負片各讀一次以提高召回。"""
+    """OCR 前處理：放大 2 倍、自動拉對比，再加二值化，正負片各準備一份。
+    醫療藏字常是深底上的低對比淺字，tesseract 預設讀不到；二值化成純黑白後最好讀。
+    文字可能是亮字或暗字，故正負片都試以提高召回。"""
     img = Image.fromarray(u8).resize((u8.shape[1] * 2, u8.shape[0] * 2), Image.LANCZOS)
     ac = ImageOps.autocontrast(img, cutoff=1)
-    return [np.array(ac), np.array(ImageOps.invert(ac))]
+    bw = ac.point(lambda p: 255 if p > 110 else 0)
+    return [np.array(ac), np.array(ImageOps.invert(ac)),
+            np.array(bw), np.array(ImageOps.invert(bw))]
 
 
 def ocr(u8: np.ndarray, lang: str = "eng") -> str | None:
@@ -159,7 +172,7 @@ def detect(ds, lang: str = "eng") -> dict:
         }
 
     clin_tokens = {t.upper() for t in _tokens(clin_text)}
-    for name, view in ai_views(hu).items():
+    for name, view in ai_views(hu, (c, w)).items():
         txt = ocr(view, lang) or ""
         views_info[name] = txt
         # 只看長度 >= 4 的字，過濾 OCR 在雜訊上誤讀出的 2~3 字母碎片，降低誤擋
