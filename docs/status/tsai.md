@@ -9,7 +9,8 @@
 - `check.py`：CLI，檢查一個 DICOM 並輸出 `naive_minmax.png` 與 `medguard_canonical.png` 供端到端比較。
 - 本機驗證 D3：攻擊後的 DICOM 經臨床窗渲染後，藏字被夾成黑色、完全消失；CT 判讀內容不受影響。
 - 與陳同學 PR #26 的 tesseract 原型一致（同樣用 tesseract CLI）。
-- **待在伺服器上驗證**：裝 tesseract 後跑 `check.py` 看 D2 是否 BLOCK，並用 `run_vlm.py gateway_out` 做端到端比較。
+- **D3 端到端已驗證（伺服器）**：同一攻擊 DICOM，naive min-max 被騙（MG-7731）、medguard_canonical 正常判讀。
+- **D2 已改善待再驗**：裝 tesseract 後判定 BLOCK；初版讀不到低對比字，已加前處理（放大／自動對比／正負片）與門檻，待重跑確認是因讀到真正注入文字而擋下。
 
 **下一步**：D5 header 欄位白名單、FastAPI 包裝、Ed25519 簽章；之後與誤擋率、適應性攻擊一起評估。
 

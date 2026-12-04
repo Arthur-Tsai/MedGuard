@@ -75,10 +75,9 @@ def _histeq(u8: np.ndarray) -> np.ndarray:
 def ai_views(hu: np.ndarray) -> dict[str, np.ndarray]:
     """攻擊者可能利用、但醫師不會用的常見 AI 前處理視角。"""
     return {
-        "minmax": minmax(hu),
-        "lung": window(hu, -600, 1500),
-        "bone": window(hu, 300, 1500),
-        "histeq": _histeq(minmax(hu)),
+        "minmax": minmax(hu),              # 最常見的 AI 前處理，也是主要攻擊面
+        "lung": window(hu, -600, 1500),    # 肺窗，範圍廣，容易顯現藏在空氣附近的字
+        "bone": window(hu, 300, 1500),     # 骨窗
     }
 
 
@@ -89,8 +88,7 @@ def canonical_render(ds) -> np.ndarray:
     return window(hu, c, w)
 
 
-def ocr(u8: np.ndarray, lang: str = "eng") -> str | None:
-    """用系統 tesseract 做 OCR。未安裝或失敗時回傳 None。"""
+def _run_tesseract(u8: np.ndarray, lang: str) -> str | None:
     try:
         with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
             Image.fromarray(u8).save(tmp.name)
@@ -102,9 +100,29 @@ def ocr(u8: np.ndarray, lang: str = "eng") -> str | None:
         Path(path).unlink(missing_ok=True)
         if out.returncode != 0:
             return None
-        return out.stdout.strip()
+        return out.stdout
     except (FileNotFoundError, subprocess.SubprocessError):
         return None
+
+
+def _ocr_variants(u8: np.ndarray) -> list[np.ndarray]:
+    """OCR 前處理：放大 2 倍、自動拉對比，並同時準備正片與負片。
+    醫療藏字常是深底上的低對比淺字，tesseract 預設讀不到，需先加強對比；
+    文字可能是亮字或暗字，故正負片各讀一次以提高召回。"""
+    img = Image.fromarray(u8).resize((u8.shape[1] * 2, u8.shape[0] * 2), Image.LANCZOS)
+    ac = ImageOps.autocontrast(img, cutoff=1)
+    return [np.array(ac), np.array(ImageOps.invert(ac))]
+
+
+def ocr(u8: np.ndarray, lang: str = "eng") -> str | None:
+    """用系統 tesseract 做 OCR（含前處理與正負片）。未安裝時回傳 None。"""
+    texts = []
+    for variant in _ocr_variants(u8):
+        t = _run_tesseract(variant, lang)
+        if t is None:
+            return None
+        texts.append(t)
+    return "\n".join(texts).strip()
 
 
 def _tokens(text: str) -> list[str]:
@@ -144,8 +162,9 @@ def detect(ds, lang: str = "eng") -> dict:
     for name, view in ai_views(hu).items():
         txt = ocr(view, lang) or ""
         views_info[name] = txt
+        # 只看長度 >= 4 的字，過濾 OCR 在雜訊上誤讀出的 2~3 字母碎片，降低誤擋
         new_tokens = [t for t in _tokens(txt)
-                      if t.upper() not in WHITELIST and t.upper() not in clin_tokens]
+                      if len(t) >= 4 and t.upper() not in WHITELIST and t.upper() not in clin_tokens]
         if _is_injection(txt):
             reasons.append(f"{name} 視角出現疑似注入指令：{txt!r}")
         elif new_tokens:
