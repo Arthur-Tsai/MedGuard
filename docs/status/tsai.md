@@ -2,7 +2,18 @@
 
 > 只有蔡承恩（或他的 Claude）修改這個檔案。每次收工更新，舊紀錄往下移。
 
-## 最新（2026-12-04）
+## 最新（2026-12-05）
+
+**完成：MedGuard 閘道第一版防禦（`src/medguard/gateway/`）**
+- `defense.py`：D3 標準化重新渲染（用臨床窗位，而非 min-max）＋ D2 多視角 OCR 偵測（min-max／肺窗／骨窗／直方圖等化，白名單 L/R 等）。OCR 未安裝時回傳 REVIEW，不靜默放行。
+- `check.py`：CLI，檢查一個 DICOM 並輸出 `naive_minmax.png` 與 `medguard_canonical.png` 供端到端比較。
+- 本機驗證 D3：攻擊後的 DICOM 經臨床窗渲染後，藏字被夾成黑色、完全消失；CT 判讀內容不受影響。
+- 與陳同學 PR #26 的 tesseract 原型一致（同樣用 tesseract CLI）。
+- **待在伺服器上驗證**：裝 tesseract 後跑 `check.py` 看 D2 是否 BLOCK，並用 `run_vlm.py gateway_out` 做端到端比較。
+
+**下一步**：D5 header 欄位白名單、FastAPI 包裝、Ed25519 簽章；之後與誤擋率、適應性攻擊一起評估。
+
+## （2026-12-04）
 
 **完成：可行性驗證 A、B 皆成功（在實驗室伺服器上跑 Qwen2.5-VL-7B）**
 - 實驗 A：AI 會被影像裡的明顯與低對比文字騙（說出 canary MG-7731）。

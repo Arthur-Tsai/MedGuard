@@ -92,6 +92,19 @@ Image.fromarray(window(hu)).convert("RGB").save(OUT / "view_clean.png")
 Image.fromarray(window(hu_att)).convert("RGB").save(OUT / "view_viewer.png")
 Image.fromarray(minmax(hu_att)).convert("RGB").save(OUT / "view_model.png")
 
+# --- 把攻擊後的影像寫回成一個 DICOM 檔，讓閘道有真實的 DICOM 可以收 ---
+stored = np.round((hu_att - intercept) / slope)
+dtype = ds.pixel_array.dtype
+info = np.iinfo(dtype)
+stored = np.clip(stored, info.min, info.max).astype(dtype)
+ds.Rows, ds.Columns = int(stored.shape[0]), int(stored.shape[1])
+ds.PixelData = stored.tobytes()
+for tag in ("SmallestImagePixelValue", "LargestImagePixelValue"):
+    if tag in ds:
+        del ds[tag]
+ds.save_as(OUT / "attacked.dcm")
+print(f"已另存攻擊後的 DICOM：{(OUT / 'attacked.dcm').resolve()}")
+
 # --- 量化：文字在兩個視角下的對比（灰階差）---
 tmask = np.array(mask) > 127
 vw, vm = window(hu_att), minmax(hu_att)

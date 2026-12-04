@@ -1,4 +1,33 @@
 # gateway（蔡承恩）
 
-MedGuard 閘道（FastAPI）：API 金鑰、Ed25519 簽章驗證、D1–D6 防禦、JSONL 稽核紀錄。
-模型服務位址從環境變數 `MEDGUARD_VLM_URL` 讀取。
+MedGuard 閘道與防禦。對應提案的 **Defense** 方向。
+
+## 檔案
+
+- `defense.py` — 核心防禦函式
+  - **D3 `canonical_render(ds)`**：用醫師的臨床窗位重新渲染，送給 AI 的影像和醫師看到的一致，讓藏在窗位外的字對 AI 也消失。
+  - **D2 `detect(ds)`**：用多種 AI 視角（min-max、肺窗、骨窗、直方圖等化）各跑一次 OCR，若某視角出現醫師看不到的文字或注入關鍵字就判定攻擊；合法方位標記（L/R 等）列白名單。OCR 未安裝時改用渲染差異數值作後備。
+- `check.py` — CLI：檢查一個 DICOM、印出判定、輸出安全影像。
+
+## 執行
+
+```bash
+# 需要系統安裝 tesseract（OCR）：Ubuntu 可用 apt-get install tesseract-ocr
+python check.py ../../../experiments/feasibility/dicom_views/attacked.dcm
+```
+
+輸出 `gateway_out/`：
+- `naive_minmax.png`：不設防的影像（攻擊會成功）
+- `medguard_canonical.png`：MedGuard 的安全影像（字消失）
+
+接著可端到端比較：
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python ../../../experiments/feasibility/run_vlm.py gateway_out
+```
+
+預期：`naive_minmax` 被騙（說出 canary），`medguard_canonical` 恢復正常。
+
+## 尚未做（後續）
+
+D1（在醫師視角 OCR，當對照）、D4（用小型 VLM 當 OCR）、D5（header 欄位白名單）、D6（雙路一致性）、Ed25519 簽章驗證、FastAPI 包裝。
