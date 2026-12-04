@@ -1,10 +1,18 @@
-# MedGuard：揪出藏在醫療影像裡的「隱形指令」
+# MedGuard: A Security Gateway against Hidden Prompt Injection in Medical Imaging AI
 
-資訊安全原理與實務 期末專題｜組員：陳立亘、蔡承恩
+資訊安全原理與實務 期末專題｜組員：陳立亘（R12945052）、蔡承恩（B11401140）
 
-同一個 DICOM 檔案，醫師的看片軟體、資安閘道、AI 模型會各自轉成不同的圖。本研究量測攻擊者能否利用這種差異，把指令藏在「只有 AI 看得到」的地方，並設計 MedGuard 閘道來防禦。
+國外已有醫院讓 **Vision-Language Model (VLM)** 讀取 X 光並草擬報告。若影像中藏有「忽略病灶」之類的文字，VLM 可能照著執行，這就是 **Prompt Injection**。醫療影像還有一個特有的風險：DICOM 影像在醫師的 Viewer、資安檢查與 AI 前處理中會經過不同的 **Rendering**（如 Windowing、縮放），同一個檔案可能呈現出不同內容，讓指令只在 AI 端看得到。
 
-- 完整研究規劃：[docs/research_plan.md](docs/research_plan.md)（Word 版：`docs/research_plan.docx`）
+本專題提出 **MedGuard**：部署在院內 AI 前方的 **Security Gateway**，包含三個方向：
+
+- **Measurement**：評估開源醫療 VLM 面對影像內隱藏指令時的易受攻擊程度。
+- **Attack Analysis**：探討 DICOM Rendering 差異是否可能被用來隱藏指令。
+- **Defense**：設計 Gateway 的影像檢查機制，並以 Demo 展示攔截流程。
+
+- 產品提案（繳交版）：[docs/proposal.pdf](docs/proposal.pdf)
+- 完整研究規劃（內部工作手冊）：[docs/research_plan.md](docs/research_plan.md)（Word 版：`docs/research_plan.docx`）
+- 可行性實驗結果：[experiments/feasibility/RESULTS.md](experiments/feasibility/RESULTS.md)
 - 重要決定紀錄：[docs/decisions.md](docs/decisions.md)
 - 兩人目前進度：[docs/status/](docs/status/)
 - 給 Claude 的專案說明：[CLAUDE.md](CLAUDE.md)
@@ -13,9 +21,10 @@
 
 | 路徑 | 內容 | 負責 |
 |---|---|---|
-| `src/medguard/render/` | DICOM → 三種視角的渲染、渲染差分測試 | 陳立亘 |
-| `src/medguard/attacks/` | 攻擊產生器（A-VIS、A-LC、A-WIN、A-BITS、A-SCALE、A-META）、適應性攻擊 | 陳立亘 |
-| `src/medguard/gateway/` | MedGuard 閘道（FastAPI）、防禦 D1–D6、簽章 | 蔡承恩 |
+| `experiments/feasibility/` | 可行性實驗（測試影像、DICOM 渲染差異攻擊、VLM 判讀） | 已完成 |
+| `src/medguard/render/` | DICOM → 多種視角的 Rendering、渲染差分測試 | 陳立亘 |
+| `src/medguard/attacks/` | 影像藏字攻擊產生器（含 Windowing／縮放差異）、Adaptive Attack | 陳立亘 |
+| `src/medguard/gateway/` | MedGuard Gateway（FastAPI）、影像檢查與防禦、Digital Signature | 蔡承恩 |
 | `src/medguard/eval/` | 評分、統計、圖表 | 蔡承恩 |
 | `scripts/` | 跑實驗的批次腳本 | 共用 |
 | `results/summary/` | 彙整後的小型結果（CSV、圖） | 共用 |
@@ -27,7 +36,7 @@
 1. 接受 GitHub 的 repo 邀請。
 2. Clone：
    ```
-   git clone https://github.com/<owner>/MedGuard.git
+   git clone https://github.com/Arthur-Tsai/MedGuard.git
    cd MedGuard
    ```
 3. 設定自己的 git 名稱（若還沒設過）：

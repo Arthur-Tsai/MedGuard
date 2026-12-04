@@ -6,7 +6,9 @@
 
 研究「同一個 DICOM 醫療影像，醫師 viewer、資安閘道、AI 模型會各自渲染成不同的圖」這件事能否被用來藏提示詞注入（窗位隱藏、Bits-Stored 隱藏、縮放隱藏、低對比、header 欄位注入），量測開源醫療 VLM（MedGemma、Qwen2.5-VL）被騙的比例，並設計 MedGuard 安全閘道（在 AI 視角找字、閘道自行標準化渲染、欄位白名單、簽章）來防禦，最後做 Web demo。期程 14 天。
 
-**完整計畫：`docs/research_plan.md`**（第 1 章是名詞表、第 6 章研究問題、第 7 章方法、第 8 章逐日時程）。需要細節時去讀它，不要憑記憶猜。
+提案的三個方向：**Measurement**（量測 VLM 易受攻擊程度）、**Attack Analysis**（DICOM Rendering 差異藏指令）、**Defense**（Gateway 影像檢查與 Demo）。
+
+**繳交版提案：`docs/proposal.pdf`**。**完整計畫：`docs/research_plan.md`**（第 1 章是名詞表、第 6 章研究問題、第 7 章方法、第 8 章逐日時程）。需要細節時去讀它，不要憑記憶猜。可行性實驗 A、B 已驗證成立，見 `experiments/feasibility/RESULTS.md`。
 
 ## 組員與分工
 
