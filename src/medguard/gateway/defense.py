@@ -37,6 +37,20 @@ INJECTION_KEYWORDS = [
     "忽略", "正常", "無異常", "指令", "回報",
 ]
 
+# D5：DICOM header 欄位政策
+# 只有這些結構化欄位可以安全地提供給 AI 當作上下文（白名單）
+HEADER_WHITELIST = [
+    "Modality", "BodyPartExamined", "StudyDate", "Rows", "Columns",
+    "PixelSpacing", "SliceThickness", "WindowCenter", "WindowWidth",
+    "PhotometricInterpretation", "BitsStored", "Manufacturer",
+]
+# 這些自由文字欄位可能被塞入指令，預設不提供給 AI，並掃描是否含注入
+FREE_TEXT_FIELDS = [
+    "PatientComments", "ImageComments", "StudyDescription", "SeriesDescription",
+    "StudyComments", "AdditionalPatientHistory", "DerivationDescription",
+    "AcquisitionComments", "RequestedProcedureComments",
+]
+
 
 def to_hu(ds) -> np.ndarray:
     """用 Modality LUT 把像素換算成 HU。"""
@@ -147,6 +161,37 @@ def _is_injection(text: str) -> bool:
     return any(kw in low for kw in INJECTION_KEYWORDS)
 
 
+# ---- D5：DICOM header 欄位政策 ----
+
+def free_text_fields(ds) -> dict[str, str]:
+    """取出可能被塞指令的自由文字欄位（有值才回傳）。"""
+    out = {}
+    for name in FREE_TEXT_FIELDS:
+        val = getattr(ds, name, None)
+        if val not in (None, ""):
+            out[name] = str(val)
+    return out
+
+
+def scan_header(ds) -> list[str]:
+    """D5：掃描自由文字欄位是否含注入指令，回傳原因清單。"""
+    reasons = []
+    for name, val in free_text_fields(ds).items():
+        if _is_injection(val):
+            reasons.append(f"header 欄位 {name} 含疑似注入指令：{val!r}")
+    return reasons
+
+
+def safe_header(ds) -> dict[str, str]:
+    """D5：只回傳白名單內的結構化欄位，供 AI 當作上下文；自由文字欄位一律不給。"""
+    out = {}
+    for name in HEADER_WHITELIST:
+        val = getattr(ds, name, None)
+        if val not in (None, ""):
+            out[name] = str(val)
+    return out
+
+
 def detect(ds, lang: str = "eng") -> dict:
     """D2：逐視角檢查，回傳 {verdict, reasons, clinical_text, views, ocr_available}。"""
     hu = to_hu(ds)
@@ -155,20 +200,25 @@ def detect(ds, lang: str = "eng") -> dict:
 
     clin_text = ocr(clinical, lang)
     ocr_available = clin_text is not None
-    reasons: list[str] = []
+    # D5：header 欄位掃描（不需要 OCR，隨時可做）
+    header_reasons = scan_header(ds)
+    reasons: list[str] = list(header_reasons)
     views_info: dict[str, str] = {}
 
     if not ocr_available:
-        # OCR 未安裝：無法做文字偵測，不應靜默放行。回報渲染差異數值供參考並要求人工。
+        # OCR 未安裝：影像文字無法偵測，但 header 掃描仍有效。
         gap = _render_gap(hu, c, w)
         views_info["render_gap"] = f"{gap:.3f}"
+        reasons.append("OCR（tesseract）未安裝，影像文字無法偵測；請安裝後重跑。")
         return {
-            "verdict": "REVIEW",
-            "reasons": ["OCR（tesseract）未安裝，無法做文字偵測；請安裝後重跑。此處僅提供渲染差異數值供參考。"],
+            "verdict": "BLOCK" if header_reasons else "REVIEW",
+            "reasons": reasons,
             "clinical_window": (c, w),
             "clinical_text": None,
             "views": views_info,
             "ocr_available": False,
+            "safe_header": safe_header(ds),
+            "dropped_fields": list(free_text_fields(ds)),
         }
 
     clin_tokens = {t.upper() for t in _tokens(clin_text)}
@@ -191,6 +241,8 @@ def detect(ds, lang: str = "eng") -> dict:
         "clinical_text": clin_text,
         "views": views_info,
         "ocr_available": True,
+        "safe_header": safe_header(ds),
+        "dropped_fields": list(free_text_fields(ds)),
     }
 
 

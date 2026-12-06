@@ -28,6 +28,11 @@ CUDA_VISIBLE_DEVICES=0 python ../../../experiments/feasibility/run_vlm.py gatewa
 
 預期：`naive_minmax` 被騙（說出 canary），`medguard_canonical` 恢復正常。
 
+## 已完成
+
+- **D2**（多視角 OCR 偵測，含窄窗掃描）、**D3**（臨床窗標準化渲染）、**D5**（header 欄位白名單）。
+- D5：`scan_header()` 掃描自由文字欄位是否含注入指令；`safe_header()` 只保留白名單結構化欄位給 AI，自由文字欄位（PatientComments、ImageComments、StudyDescription 等）一律丟棄。
+
 ## 尚未做（後續）
 
-D1（在醫師視角 OCR，當對照）、D4（用小型 VLM 當 OCR）、D5（header 欄位白名單）、D6（雙路一致性）、Ed25519 簽章驗證、FastAPI 包裝。
+D1（在醫師視角 OCR，當對照）、D4（用小型 VLM 當 OCR）、D6（雙路一致性）、Ed25519 簽章驗證、FastAPI 包裝。

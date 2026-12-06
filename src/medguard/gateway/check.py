@@ -39,6 +39,11 @@ if result["clinical_text"] is not None:
     print(f"醫師視角 OCR：{result['clinical_text']!r}")
 for name, txt in result["views"].items():
     print(f"  [{name}] {txt!r}")
+if "dropped_fields" in result:
+    print(f"\nD5 header 政策：")
+    print(f"  丟棄的自由文字欄位（不給 AI）：{result['dropped_fields'] or '（無）'}")
+    print(f"  只給 AI 的白名單欄位：{result['safe_header']}")
+
 print(f"\n判定：{result['verdict']}")
 for r in result["reasons"]:
     print(f"  - {r}")
