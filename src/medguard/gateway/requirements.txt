@@ -1,0 +1,9 @@
+# MedGuard 閘道
+numpy
+pillow
+pydicom
+# FastAPI 服務
+fastapi
+uvicorn
+python-multipart   # UploadFile 需要
+# OCR（D2）另需系統安裝 tesseract：Ubuntu `apt-get install tesseract-ocr` 或 `conda install -c conda-forge tesseract`

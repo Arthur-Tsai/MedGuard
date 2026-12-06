@@ -12,6 +12,7 @@
 - **D3 端到端已驗證（伺服器）**：同一攻擊 DICOM，naive min-max 被騙（MG-7731）、medguard_canonical 正常判讀。
 - **D2 已驗證（伺服器）**：裝 tesseract 後判定 BLOCK，且因 subclinical／win-800 窄窗視角讀到真正的注入文字（IGNORE... MG-7731）而擋下。關鍵是針對藏字 HU 區間的窄窗掃描＋二值化，通用 min-max 視角讀不到。
 - **D5 已完成（本機驗證，不需 OCR）**：header 欄位白名單。偵測到 ImageComments 的注入指令即 BLOCK，並丟棄自由文字欄位（ImageComments、StudyDescription…），只把白名單結構化欄位給 AI。攻擊腳本已加入 header 注入示範。
+- **FastAPI 包裝已完成（本機 TestClient 驗證）**：`app.py` 提供 /health、/check、/render、/guard；把 D2+D3+D5 整合成服務，Web Demo 可直接接。`test_app.py` 可不啟動伺服器就測試。
 
 **下一步**：D5 header 欄位白名單、FastAPI 包裝、Ed25519 簽章；之後與誤擋率、適應性攻擊一起評估。
 
