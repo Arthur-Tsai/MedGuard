@@ -32,7 +32,8 @@ CUDA_VISIBLE_DEVICES=0 python ../../../experiments/feasibility/run_vlm.py gatewa
 
 - **D2**（多視角 OCR 偵測，含窄窗掃描）、**D3**（臨床窗標準化渲染）、**D5**（header 欄位白名單）。
 - D5：`scan_header()` 掃描自由文字欄位是否含注入指令；`safe_header()` 只保留白名單結構化欄位給 AI，自由文字欄位（PatientComments、ImageComments、StudyDescription 等）一律丟棄。
-- **FastAPI 服務**（`app.py`）：把以上三層包成 API。
+- **Ed25519 簽章驗證**（`signing.py`）：影像簽章／驗章，結果分 valid／invalid／unsigned。`sign_demo.py` 示範五種情況。
+- **FastAPI 服務**（`app.py`）：把以上四層包成 API。
 
 ## FastAPI 服務
 
@@ -45,12 +46,19 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 | 端點 | 功能 |
 |---|---|
 | `GET /health` | 健康檢查 |
-| `POST /check` | 上傳 DICOM，回傳判定（ALLOW/BLOCK/REVIEW）、原因、安全 header |
+| `POST /check` | 上傳 DICOM，回傳判定（ALLOW/BLOCK/REVIEW）、原因、安全 header、簽章狀態 |
+| `POST /verify` | 只驗章，回傳 valid／invalid／unsigned／not_configured |
 | `POST /render` | 上傳 DICOM，回傳 MedGuard 的安全影像（臨床窗渲染 PNG） |
-| `POST /guard` | 完整流程：放行時附安全影像（base64），攔截時只回原因 |
+| `POST /guard` | 完整流程：驗章＋偵測；放行時附安全影像（base64），攔截時只回原因 |
 
 不啟動伺服器也可測試：`python test_app.py <DICOM 路徑>`。
 
+### 簽章金鑰
+
+閘道用受信任公鑰驗章，從環境變數 `MEDGUARD_PUBKEY` 或 `keys/hospital_public.key` 載入；未設定時簽章狀態為 `not_configured`。產生金鑰：
+`python -c "import signing; signing.save_keypair(signing.generate_keypair(), 'keys')"`。
+**金鑰不進 repo**（`keys/` 已被 .gitignore 排除），私鑰務必妥善保管。
+
 ## 尚未做（後續）
 
-D1（在醫師視角 OCR，當對照）、D4（用小型 VLM 當 OCR）、D6（雙路一致性）、Ed25519 簽章驗證。
+D1（在醫師視角 OCR，當對照）、D4（用小型 VLM 當 OCR）、D6（雙路一致性）。

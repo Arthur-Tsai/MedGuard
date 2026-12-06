@@ -6,8 +6,10 @@ GPU server.txt
 *.pem
 *.key
 **/secrets/
-# Ed25519 測試用私鑰（公鑰可以 commit，私鑰不行）
-keys/*_private*
+# Ed25519 金鑰（私鑰絕不進 repo；PoC 連公鑰也不 commit，各自本機產生）
+keys/
+**/keys/
+*_private*.key
 
 # ---- 大型資料與模型（各自放本機或伺服器家目錄）----
 data/

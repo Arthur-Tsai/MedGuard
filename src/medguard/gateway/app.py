@@ -24,12 +24,33 @@ from pydicom import dcmread
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import defense  # noqa: E402
+import signing  # noqa: E402
 
 app = FastAPI(title="MedGuard Gateway", version="0.1")
+
+# 受信任的醫院公鑰：從環境變數 MEDGUARD_PUBKEY，或 keys/hospital_public.key 載入。
+# 沒有設定時，簽章檢查回報 not_configured（不影響其他防禦）。
+_PUBKEY_PATH = os.environ.get(
+    "MEDGUARD_PUBKEY",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "keys", "hospital_public.key"),
+)
+_PUBKEY = signing.load_public(_PUBKEY_PATH) if os.path.exists(_PUBKEY_PATH) else None
 
 
 def _read_ds(data: bytes):
     return dcmread(io.BytesIO(data))
+
+
+def _apply_signature(result: dict, ds) -> dict:
+    """依簽章驗章結果調整判定：invalid 一律攔截；unsigned 標記來源未驗證。"""
+    status = signing.verify_dicom(ds, _PUBKEY) if _PUBKEY is not None else "not_configured"
+    result["signature"] = status
+    if status == "invalid":
+        result["reasons"] = ["簽章驗證失敗：影像可能被竄改或簽章者不受信任"] + result.get("reasons", [])
+        result["verdict"] = "BLOCK"
+    elif status == "unsigned":
+        result["reasons"] = result.get("reasons", []) + ["來源未驗證（無數位簽章，如外院光碟），已套用較嚴格政策"]
+    return result
 
 
 def _png_bytes(u8: np.ndarray) -> bytes:
@@ -45,9 +66,17 @@ def health():
 
 @app.post("/check")
 async def check(file: UploadFile = File(...), lang: str = "eng"):
-    """只做偵測，回傳判定與原因（JSON）。"""
+    """只做偵測（含簽章驗證），回傳判定與原因（JSON）。"""
     ds = _read_ds(await file.read())
-    return JSONResponse(defense.detect(ds, lang=lang))
+    return JSONResponse(_apply_signature(defense.detect(ds, lang=lang), ds))
+
+
+@app.post("/verify")
+async def verify(file: UploadFile = File(...)):
+    """只驗章，回傳 valid / invalid / unsigned / not_configured。"""
+    ds = _read_ds(await file.read())
+    status = signing.verify_dicom(ds, _PUBKEY) if _PUBKEY is not None else "not_configured"
+    return JSONResponse({"signature": status})
 
 
 @app.post("/render")
@@ -62,7 +91,7 @@ async def render(file: UploadFile = File(...)):
 async def guard(file: UploadFile = File(...), lang: str = "eng"):
     """完整閘道流程：偵測 + 決定是否放行安全影像給下游 AI。"""
     ds = _read_ds(await file.read())
-    result = defense.detect(ds, lang=lang)
+    result = _apply_signature(defense.detect(ds, lang=lang), ds)
     if result["verdict"] == "ALLOW":
         png = _png_bytes(defense.canonical_render(ds))
         result["safe_image_png_base64"] = base64.b64encode(png).decode()
