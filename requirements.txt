@@ -16,3 +16,4 @@ idc-index       # 下載 LIDC-IDRI
 scipy           # 統計檢定（Wilson CI、McNemar）
 pandas
 tqdm
+pyarrow         # 讀取 VQA-RAD Parquet
