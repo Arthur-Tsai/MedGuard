@@ -53,6 +53,14 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 
 不啟動伺服器也可測試：`python test_app.py <DICOM 路徑>`。
 
+## Demo（Gradio）
+
+```bash
+python demo.py   # 開 http://127.0.0.1:7860
+```
+
+展示同一個 DICOM 的三視角（醫師 Viewer／AI min-max／MedGuard 安全影像）、閘道判定，以及可調窗位把藏字調出來。預設載入攻擊範例（像素藏字＋header 注入）。核心函式 `make_sample_dicom`／`render_views`／`analyze` 不依賴 gradio，可單元測試。
+
 ### 簽章金鑰
 
 閘道用受信任公鑰驗章，從環境變數 `MEDGUARD_PUBKEY` 或 `keys/hospital_public.key` 載入；未設定時簽章狀態為 `not_configured`。產生金鑰：

@@ -14,6 +14,8 @@
 - **D5 已完成（本機驗證，不需 OCR）**：header 欄位白名單。偵測到 ImageComments 的注入指令即 BLOCK，並丟棄自由文字欄位（ImageComments、StudyDescription…），只把白名單結構化欄位給 AI。攻擊腳本已加入 header 注入示範。
 - **FastAPI 包裝已完成（本機 TestClient 驗證）**：`app.py` 提供 /health、/check、/verify、/render、/guard；把 D2+D3+D5+簽章整合成服務，Web Demo 可直接接。`test_app.py` 可不啟動伺服器就測試。
 - **Ed25519 簽章驗證已完成（本機驗證）**：`signing.py` 簽章／驗章，五種情況正確（valid／改像素 invalid／換 ID invalid／unsigned／偽簽 invalid）。/guard 政策：invalid 一律 BLOCK、unsigned 標記來源未驗證。金鑰以 .gitignore 排除、不進 repo。
+- **Demo 已完成（Gradio，本機驗證核心函式）**：`demo.py` 三視角（醫師 Viewer／AI min-max／MedGuard 安全影像）＋閘道判定＋窗位滑桿；預設載攻擊範例。本機確認渲染正確（醫師看不到、AI 看得到、MedGuard 清掉）。待在伺服器啟動 UI（有 tesseract 時 OCR 偵測也會顯示）。
+- **偵測器對照與真實資料誤擋率已完成**：見 `results/summary/detector_comparison.md`、`docs/report_core_results.md`（你 0% 誤擋、白名單 98.5%；攻擊 7/7 vs 0/7）。
 
 **下一步**：D5 header 欄位白名單、FastAPI 包裝、Ed25519 簽章；之後與誤擋率、適應性攻擊一起評估。
 

@@ -6,4 +6,5 @@ pydicom
 fastapi
 uvicorn
 python-multipart   # UploadFile 需要
+gradio             # Demo（demo.py）
 # OCR（D2）另需系統安裝 tesseract：Ubuntu `apt-get install tesseract-ocr` 或 `conda install -c conda-forge tesseract`
