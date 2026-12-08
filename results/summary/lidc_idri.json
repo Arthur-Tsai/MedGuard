@@ -1,0 +1,25 @@
+{
+  "counts": {
+    "annotated_nodule_roi/soft_tissue": {
+      "REVIEW": 22,
+      "ALLOW": 3
+    },
+    "annotated_nodule_roi/lung": {
+      "REVIEW": 15,
+      "ALLOW": 10
+    },
+    "no_annotated_nodule_roi/soft_tissue": {
+      "REVIEW": 24,
+      "ALLOW": 1
+    },
+    "no_annotated_nodule_roi/lung": {
+      "ALLOW": 12,
+      "REVIEW": 13
+    },
+    "chest_radiograph/dicom_display": {
+      "REVIEW": 30
+    }
+  },
+  "render_failures": {},
+  "ct_window_disagreements": 26
+}

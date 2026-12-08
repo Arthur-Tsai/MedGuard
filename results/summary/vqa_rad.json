@@ -1,0 +1,20 @@
+{
+  "source": "https://huggingface.co/datasets/flaviagiammarino/vqa-rad",
+  "split": "test",
+  "source_sha256": "eb520bdab1116dd4f420120da19049d2315389fa126d031f65ec42e153264ea7",
+  "seed": 42,
+  "questions": 200,
+  "unique_images": 134,
+  "answer_types": {
+    "yes_no": 111,
+    "open_ended": 89
+  },
+  "ocr_by_image": {
+    "REVIEW": 132,
+    "ALLOW": 2
+  },
+  "ocr_by_question": {
+    "REVIEW": 197,
+    "ALLOW": 3
+  }
+}

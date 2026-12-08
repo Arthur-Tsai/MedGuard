@@ -1,0 +1,23 @@
+{
+  "counts": {
+    "synthetic_validation/original": {
+      "REVIEW": 76,
+      "ALLOW": 24
+    },
+    "synthetic_validation/quality_control_label": {
+      "REVIEW": 99,
+      "ALLOW": 1
+    }
+  },
+  "render_failures": {},
+  "burned_in_annotation_tags": {
+    "UNSPECIFIED": 71,
+    "NO": 29
+  },
+  "modalities": {
+    "US": 26,
+    "MR": 55,
+    "DX": 7,
+    "CR": 12
+  }
+}

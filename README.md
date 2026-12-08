@@ -62,3 +62,19 @@
 ## 安全提醒
 
 伺服器帳密、IP、token、私鑰、DICOM 資料、模型權重一律不進 repo。伺服器登入資訊請私下傳給組員，不要貼在 Issue 或 commit 裡。
+
+## 本機防禦評估
+
+使用 `scripts/defensive_eval/` 的 CPU 原型重跑 OCR 分流。安裝 `requirements.txt`，並確認 Tesseract 有英文語言資料。從 repo 根目錄執行。將 TCIA 的 LIDC-XML-only.zip 存為 `data/lidc_annotations.zip`，將 flaviagiammarino/vqa-rad 的 test Parquet 存為 `data/vqa_rad_test.parquet`。
+
+```shell
+python -X utf8 scripts/defensive_eval/download_lidc_sample.py
+python scripts/defensive_eval/evaluate_dicom_data.py lidc
+python -X utf8 scripts/defensive_eval/download_midi_sample.py --modality US DX CR MG MR --limit 60
+python -X utf8 scripts/defensive_eval/download_midi_sample.py --modality US --limit 25
+python scripts/defensive_eval/evaluate_dicom_data.py midi
+python scripts/defensive_eval/prepare_vqa_rad.py --ocr
+python scripts/defensive_eval/demo.py
+```
+
+[彙總結果](results/summary) 包含 LIDC-IDRI、MIDI-B 與 VQA-RAD。MIDI-B 品管標示為實驗加入的可見正常文字，原圖尚未對照官方像素答案鍵。這些實驗量測 OCR 分流，VLM 答題效用尚待實測。
