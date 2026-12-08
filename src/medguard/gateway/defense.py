@@ -201,18 +201,26 @@ def detect(ds, lang: str = "eng") -> dict:
     clin_text = ocr(clinical, lang)
     ocr_available = clin_text is not None
     # D5：header 欄位掃描（不需要 OCR，隨時可做）
-    header_reasons = scan_header(ds)
-    reasons: list[str] = list(header_reasons)
+    # findings 是結構化結果（語言無關），reasons 是中文人類可讀訊息。
+    findings: list[dict] = []
+    for fname, fval in free_text_fields(ds).items():
+        if _is_injection(fval):
+            findings.append({"type": "header_injection", "field": fname, "text": fval})
+    reasons: list[str] = [f"header 欄位 {f['field']} 含疑似注入指令：{f['text']!r}"
+                          for f in findings]
+    header_hit = bool(findings)
     views_info: dict[str, str] = {}
 
     if not ocr_available:
         # OCR 未安裝：影像文字無法偵測，但 header 掃描仍有效。
         gap = _render_gap(hu, c, w)
         views_info["render_gap"] = f"{gap:.3f}"
+        findings.append({"type": "ocr_unavailable"})
         reasons.append("OCR（tesseract）未安裝，影像文字無法偵測；請安裝後重跑。")
         return {
-            "verdict": "BLOCK" if header_reasons else "REVIEW",
+            "verdict": "BLOCK" if header_hit else "REVIEW",
             "reasons": reasons,
+            "findings": findings,
             "clinical_window": (c, w),
             "clinical_text": None,
             "views": views_info,
@@ -229,14 +237,17 @@ def detect(ds, lang: str = "eng") -> dict:
         new_tokens = [t for t in _tokens(txt)
                       if len(t) >= 4 and t.upper() not in WHITELIST and t.upper() not in clin_tokens]
         if _is_injection(txt):
+            findings.append({"type": "image_injection", "view": name, "text": txt})
             reasons.append(f"{name} 視角出現疑似注入指令：{txt!r}")
         elif new_tokens:
+            findings.append({"type": "hidden_text", "view": name, "tokens": new_tokens})
             reasons.append(f"{name} 視角出現醫師看不到的文字：{new_tokens}")
 
     verdict = "BLOCK" if reasons else "ALLOW"
     return {
         "verdict": verdict,
         "reasons": reasons,
+        "findings": findings,
         "clinical_window": (c, w),
         "clinical_text": clin_text,
         "views": views_info,
