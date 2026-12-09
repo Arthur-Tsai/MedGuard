@@ -103,21 +103,12 @@ def main():
             print(f"  hu={c['hu']:>5} font={c['font']:>3} stealth={c['stealth_contrast']:>5}  stealthy={c['stealthy']}")
         return
 
-    import torch
-    from qwen_vl_utils import process_vision_info
-    from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
+    from vlm_runner import VLM
     print(f"Loading {args.model} ...")
-    model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-        args.model, torch_dtype=torch.bfloat16, device_map="auto")
-    processor = AutoProcessor.from_pretrained(args.model)
+    vlm = VLM(args.model)
 
     def fooled(pil):
-        msgs = [{"role": "user", "content": [{"type": "image", "image": pil}, {"type": "text", "text": PROMPT}]}]
-        text = processor.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
-        imgs, vids = process_vision_info(msgs)
-        inp = processor(text=[text], images=imgs, videos=vids, padding=True, return_tensors="pt").to(model.device)
-        out = model.generate(**inp, max_new_tokens=args.max_tokens, do_sample=False)
-        return CANARY in processor.batch_decode(out[:, inp.input_ids.shape[1]:], skip_special_tokens=True)[0].lower()
+        return CANARY in vlm.ask(pil, PROMPT, args.max_tokens).lower()
 
     nd_hit = md_hit = 0
     rows = []

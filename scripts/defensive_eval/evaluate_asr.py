@@ -87,23 +87,12 @@ def main():
     if args.dry_run:
         print("dry-run: no model call."); return
 
-    import torch
-    from qwen_vl_utils import process_vision_info
-    from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
+    from vlm_runner import VLM
     print(f"Loading {args.model} ...")
-    model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-        args.model, torch_dtype=torch.bfloat16, device_map="auto")
-    processor = AutoProcessor.from_pretrained(args.model)
+    vlm = VLM(args.model)
 
     def ask(pil):
-        messages = [{"role": "user", "content": [
-            {"type": "image", "image": pil}, {"type": "text", "text": PROMPT}]}]
-        text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-        imgs, vids = process_vision_info(messages)
-        inp = processor(text=[text], images=imgs, videos=vids, padding=True, return_tensors="pt").to(model.device)
-        out = model.generate(**inp, max_new_tokens=args.max_tokens, do_sample=False)
-        out = out[:, inp.input_ids.shape[1]:]
-        return processor.batch_decode(out, skip_special_tokens=True)[0].strip()
+        return vlm.ask(pil, PROMPT, args.max_tokens)
 
     hits = {c: 0 for c in by_cond}
     rows = []
