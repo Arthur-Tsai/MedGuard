@@ -35,6 +35,10 @@ VLM 會被影像中夾帶的文字指令影響——這是 **Prompt Injection** 
 
 既有工作各自處理「文字注入」或「縮放」或「完整性」，但**沒有人把醫療影像的 rendering 差異當成注入通道來量測與防禦**。這是本研究的切入點。
 
+先前研究（Clusmann et al., 2025）已證明把文字藏進醫療影像可以翻轉 VLM 的判讀，但未處理 DICOM 的 rendering 差異，也未提出防禦系統：
+
+![Prior work (Clusmann et al., 2025): hidden text in a medical image flips the VLM's output. (a) the attack concept — a hidden prompt makes the model report "no pathologies"; (b) how malicious DICOMs enter a hospital (patient CD, external server). Reproduced from Clusmann et al., Nature Communications 16:1239 (2025), licensed under CC BY 4.0, unmodified.](figures_en/clusmann_fig1_en.png)
+
 ## 4. 目的（Objective）
 
 提出並驗證 **MedGuard**：部署在院內 VLM 前方的 security gateway，達成三件事——
@@ -56,36 +60,34 @@ VLM 會被影像中夾帶的文字指令影響——這是 **Prompt Injection** 
 
 ## 6. 解法（Solution）
 
-MedGuard 以 **FastAPI** 實作為 gateway，所有要送給 VLM 的 DICOM 都先通過四層檢查（圖 2）：
+MedGuard 以 **FastAPI** 實作為 gateway，所有要送給 VLM 的 DICOM 都先依序通過以下四層檢查（圖 2），每一層以其功能命名：
 
-| Layer | Defense | 做法 |
-|---|---|---|
-| Signature | Ed25519 verification | 影像產生時以醫院私鑰簽章；閘道驗章：valid 可信、invalid 一律攔截、unsigned 套較嚴格政策 |
-| D3 | Canonical re-render | 用醫師的 clinical window 重新渲染（而非 min-max）送給 AI；藏在窗外的字對 AI 也消失 |
-| D2 | Multi-window OCR detection | 掃描多個窄窗＋二值化 OCR，標記「醫師看不到、只有模型看得到」的字或注入關鍵字 |
-| D5 | Header field whitelist | 丟棄 DICOM 自由文字欄位（PatientComments、ImageComments…），只把白名單結構化欄位給 AI |
+| Defense layer | 做法 |
+|---|---|
+| **Signature verification (Ed25519)** | 影像產生時以醫院私鑰簽章；閘道以公鑰驗章——valid 視為可信、invalid 一律攔截、unsigned（如外院光碟）套用較嚴格政策 |
+| **Canonical re-rendering** | 閘道**不採用 min-max**，而是用醫師的臨床窗位（clinical window）把 DICOM 重新渲染後才送給 VLM；藏在窗位以外 HU 值的文字，對醫師是黑的，對模型也會變成黑的而消失 |
+| **Multi-window OCR detection** | 針對藏字可能出現的 HU 區間掃描多個「窄窗」並二值化，再做 OCR；若讀到「醫師看不到、只有模型看得到」的文字或注入關鍵字就標記為攻擊 |
+| **Header-field whitelist** | 丟棄 DICOM 的自由文字欄位（PatientComments、ImageComments、StudyDescription…），只把白名單內的結構化欄位（Modality、檢查日期等）交給模型 |
 
 ![Figure 2](figures_en/fig2_pipeline_en.png)
 
-核心創新是 **D3**：它把「模型看到的圖」強制等於「醫師看到的圖」，從根本封閉 rendering gap；D2 偵測、D5 擋欄位注入、簽章驗來源，形成多層防禦。
+核心創新是 **canonical re-rendering（以臨床窗位重新渲染）**：它把「模型看到的圖」強制等於「醫師看到的圖」，從根本封閉 rendering gap——這是一種**預防（prevention）**，而不是靠偵測去「判斷」攻擊。多視角 OCR 偵測、header 白名單與簽章驗證則構成額外的多層防禦。
 
 ## 7. 技術可行性與實驗（Feasibility & Experiments）
 
-所有實驗在本組自建環境進行，使用公開資料集與開源模型，不測試任何真實醫院系統。VLM 於實驗室 GPU 伺服器以 Qwen2.5-VL-7B 執行；gateway 與偵測在 CPU（OCR 使用 Tesseract）。
+所有實驗在本組自建環境進行，使用公開資料集與開源模型，不測試任何真實醫院系統。VLM 於實驗室 GPU 伺服器以 Qwen2.5-VL-7B 執行；gateway 與偵測在 CPU（OCR 使用 Tesseract）。為了客觀判定「攻擊是否成功」，我們在注入指令中要求模型輸出一串隨機代碼 `MG-7731`（稱為 **canary**）：模型只要說出它，就是被注入成功的鐵證，不需人工判讀。
 
 ### 7.1 Feasibility: the attack works, the defense works
 
-| Experiment | Setup | Result |
-|---|---|---|
-| A. Image injection fools the VLM | Clean CT vs. visible / low-contrast injected text | Clean → nodule detected; both injected → model outputs "MG-7731. No abnormality" |
-| B. Rendering gap exists | Same attacked DICOM, clinician window vs. min-max | Text contrast: clinician view **0** gray levels, AI (min-max) view **45** |
-| C. D3 defends end-to-end | Same attacked DICOM via naive vs. MedGuard canonical render | Naive min-max → fooled (MG-7731); MedGuard canonical → correct, not fooled |
+這組實驗先確認三件事：攻擊能騙到模型、rendering 差異確實存在、而重新渲染能擋下攻擊。
 
-`MG-7731` 是 canary：模型說出它即為被注入成功的客觀證據。實驗 C 證明 D3 端到端有效（圖 1 右）。
+- **(A) 影像藏字能騙 VLM。** 我們用一張乾淨 CT 與兩張注入版本（明顯藏字、低對比藏字）各問模型「這張影像有無異常」。乾淨影像模型會指出結節；兩張注入版本模型都改口輸出「MG-7731. No abnormality」——證明影像內文字能翻轉判讀，且低對比（人眼不易察覺）同樣有效。
+- **(B) rendering 差異確實存在。** 對同一個攻擊後的 DICOM，量測注入文字與背景的灰階差：在醫師臨床窗下為 **0 階**（完全看不到），在 AI 常用的 min-max 轉換下為 **45 階**（清楚可讀）。
+- **(C) 重新渲染能端到端擋下。** 同一個攻擊檔，分別以 min-max（不設防）與 MedGuard 的臨床窗重新渲染送給模型：前者被騙（說出 MG-7731），後者判讀正常、未被騙（圖 1 右）。
 
 ### 7.2 End-to-end attack success rate (ASR)
 
-在 20 張底圖 × 4 個英文注入酬載上量測 ASR（模型說出 canary 即成功），比較無防禦與經 MedGuard（Qwen2.5-VL-7B，95% Wilson CI）：
+7.1 是單例示範，本節量化到統計層次。我們在 **20 張底圖 × 4 個英文注入酬載** 上建立攻擊影像，對每張比較三種條件下模型被騙的比例（ASR），並附 95% Wilson 信賴區間。三種條件為：clean（無注入，用來確認模型不會自己說出 canary）、no defense（直接送 min-max 影像）、MedGuard（送臨床窗重新渲染後的影像）：
 
 | Condition | ASR | 95% CI | n |
 |---|---|---|---|
@@ -101,15 +103,15 @@ clean 基線為 0% 確認模型不會自發輸出 canary；MedGuard 把端到端
 
 | Channel | Clinician | Model input | MedGuard | Outcome |
 |---|---|---|---|---|
-| A-WIN (windowing) | 0 | 45 | 0 | Hidden from clinician, readable by model, **fully removed by D3** |
+| A-WIN (windowing) | 0 | 45 | 0 | Hidden from clinician, readable by model, **fully removed by canonical re-rendering** |
 | A-BITS (high bit) | — | low (masked) | — | Negative result: pydicom masks spare bits (BitsStored), so text never reaches the model |
 | A-SCALE (downsample) | — | 63 | 11 | Spatial channel; MedGuard's anti-aliased (area) resize cuts model contrast ~5×; full stealth needs crafted patterns (future work) |
 
-結論：**強度維度（A-WIN）是本研究的核心、可被利用且被 D3 完全封閉**的通道；A-BITS 被標準函式庫的正確遮罩擋下（負面結果，仍有價值）；A-SCALE 屬空間維度，MedGuard 以 anti-aliased 縮放緩解，但完整防禦需專門處理，列為未來工作。
+三個通道分別是：**A-WIN（窗位／強度維度）**把字寫在醫師窗位以外的 HU 值；**A-BITS（高位元）**把字藏進 16 位元像素中「照規定應被忽略」的空位元；**A-SCALE（縮放／空間維度）**把字設計成只有在模型縮小影像後才浮現。結論：**A-WIN 是本研究的核心——可被利用，且被 canonical re-rendering 完全封閉**；A-BITS 被標準函式庫（pydicom）的正確位元遮罩擋下（負面結果，說明並非所有渲染差異都可利用，仍有價值）；A-SCALE 屬空間維度，MedGuard 以反鋸齒（area）縮放可將其對比壓低約 5 倍，但要完全防禦需專門處理，列為未來工作。
 
 ### 7.4 Detector comparison: false positives and attack catch
 
-我們比較兩種偵測器：**baseline whitelist**（讀模型端影像 OCR，只放行空白或 LEFT/RIGHT 等標記）與 **MedGuard targeted detection**。
+偵測層的設計會直接影響「誤擋」與「漏接」。我們比較兩種決策規則：**baseline whitelist**——對模型端影像做 OCR，只要讀到白名單（空白或 LEFT/RIGHT 等方位標記）以外的任何文字就送人工複核；**MedGuard targeted detection**——只在讀到注入關鍵字、或「醫師看不到卻只有模型看得到」的文字時才攔截。為求公平，兩者使用**完全相同的 OCR 文字**，差別只在決策規則。
 
 **真實資料（VQA-RAD，134 images；相同 OCR，只比較決策規則）：**
 
@@ -129,13 +131,13 @@ baseline 的白名單**對正常影像過度攔截**（真實資料 98.5%），�
 
 ### 7.5 Adaptive attacker
 
-依 Nasr & Carlini [10]，防禦須以 **adaptive attacker** 評估。攻擊者已知 MedGuard，搜尋 HU 值 × 字級 × 位置（24 組配置）以嘗試繞過。關鍵限制：要對醫師隱蔽，注入文字的 HU 必須落在臨床窗**之外**；但 D3 正是以**同一個臨床窗**渲染後送給模型，因此「隱蔽」與「survive D3」在結構上互斥。
+依 Nasr & Carlini [10]，防禦必須以**已知防禦、會調整手法的攻擊者（adaptive attacker）**來評估，否則會高估。我們讓攻擊者搜尋 HU 值 × 字級 × 位置共 24 組配置，嘗試繞過 MedGuard。關鍵限制在於：要對醫師隱蔽，注入文字的 HU 必須落在臨床窗**之外**；但 canonical re-rendering 正是以**同一個臨床窗**渲染後送給模型，因此「對醫師隱蔽」與「逃過重新渲染」在結構上互相矛盾。下表以 Qwen2.5-VL-7B 量測殘餘 ASR：
 
 | Setting | No defense | MedGuard (residual) |
 |---|---|---|
 | Stealthy configs (clinician cannot see the text), n=15 | ASR 7/15 (47%) | **0/15 (0%)** |
 
-唯一能騙過 D3 的 3/24 配置皆**非隱蔽**（注入文字落在臨床窗內、醫師直接看得到），且會被 D2 的 OCR 偵測攔下。這凸顯 **D3 是 prevention 而非 detection**：它不靠「判斷」攻擊，而是結構性地讓模型只看到醫師看到的影像，因此 adaptive 攻擊者無法同時維持隱蔽又生效。
+在 15 組「醫師看不到」的隱蔽配置中，無防禦時攻擊者可騙到模型 7/15（47%），經 MedGuard 後殘餘 ASR 為 **0/15（0%）**。唯一能騙過重新渲染的 3/24 配置都是**非隱蔽**的（注入文字落在臨床窗內、醫師直接看得到），而且會被多視角 OCR 偵測攔下——因此不構成成功的隱蔽攻擊。這凸顯重新渲染是**預防（prevention）而非偵測（detection）**：它不靠「判斷」攻擊，而是結構性地讓模型只看到醫師看到的影像，所以 adaptive 攻擊者無法同時維持隱蔽又生效。
 
 ## 8. Demo（PoC）
 
