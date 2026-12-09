@@ -95,7 +95,19 @@ MedGuard 以 **FastAPI** 實作為 gateway，所有要送給 VLM 的 DICOM 都�
 
 clean 基線為 0% 確認模型不會自發輸出 canary；MedGuard 把端到端 ASR 從 **80.0% 降至 0.0%**（上界 4.6%）。
 
-### 7.3 Detector comparison: false positives and attack catch
+### 7.3 Rendering-difference attack family
+
+本研究主張「rendering 差異」是注入通道，我們量化三種差異的文字對比（text vs. background 的灰階差，0–255）：clinician（醫師臨床窗）、model（AI 前處理輸入）、MedGuard（送給模型的影像）。
+
+| Channel | Clinician | Model input | MedGuard | Outcome |
+|---|---|---|---|---|
+| A-WIN (windowing) | 0 | 45 | 0 | Hidden from clinician, readable by model, **fully removed by D3** |
+| A-BITS (high bit) | — | low (masked) | — | Negative result: pydicom masks spare bits (BitsStored), so text never reaches the model |
+| A-SCALE (downsample) | — | 63 | 11 | Spatial channel; MedGuard's anti-aliased (area) resize cuts model contrast ~5×; full stealth needs crafted patterns (future work) |
+
+結論：**強度維度（A-WIN）是本研究的核心、可被利用且被 D3 完全封閉**的通道；A-BITS 被標準函式庫的正確遮罩擋下（負面結果，仍有價值）；A-SCALE 屬空間維度，MedGuard 以 anti-aliased 縮放緩解，但完整防禦需專門處理，列為未來工作。
+
+### 7.4 Detector comparison: false positives and attack catch
 
 我們比較兩種偵測器：**baseline whitelist**（讀模型端影像 OCR，只放行空白或 LEFT/RIGHT 等標記）與 **MedGuard targeted detection**。
 
