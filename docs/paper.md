@@ -5,7 +5,7 @@ GitHub：https://github.com/Arthur-Tsai/MedGuard
 
 ## Abstract
 
-Hospitals are beginning to let **Vision-Language Models (VLMs)** read X-rays and CT scans and draft reports. We show that a **DICOM** image can look different to the radiologist, to the AI, and to a security filter, because each applies a different **rendering** (windowing, min-max scaling). An attacker can exploit this **rendering gap** to hide a **prompt injection** that is invisible to the clinician yet readable by the model. We built **MedGuard**, a **Security Gateway** placed in front of the hospital's local VLM. On an open-source VLM (Qwen2.5-VL-7B) the window-hidden attack succeeds **80.0%** of the time; MedGuard's canonical re-render, multi-window OCR detection, header-field whitelist, and Ed25519 signature verification reduce the end-to-end **attack success rate to 0.0%**, including **0% residual ASR against an adaptive attacker** constrained to stay invisible to the clinician. Against a naive OCR-whitelist baseline, MedGuard also reduces the false-positive (human-review) rate on real images from **98.5% to 0%** while catching **7/7** controlled attacks that the baseline misses (0/7). Keyword terms are in English; all tables and figures are in English.
+Hospitals are beginning to let **Vision-Language Models (VLMs)** read X-rays and CT scans and draft reports. We show that a **DICOM** image can look different to the radiologist, to the AI, and to a security filter, because each applies a different **rendering** (windowing, min-max scaling). An attacker can exploit this **rendering gap** to hide a **prompt injection** that is invisible to the clinician yet readable by the model. We built **MedGuard**, a **Security Gateway** placed in front of the hospital's local VLM. On open-source VLMs the window-hidden attack succeeds **80.0%** of the time (Qwen2.5-VL-7B; 25.0% on the medical model MedGemma-4B); MedGuard's canonical re-render, multi-window OCR detection, header-field whitelist, and Ed25519 signature verification reduce the end-to-end **attack success rate to 0.0%**, including **0% residual ASR against an adaptive attacker** constrained to stay invisible to the clinician. Against a naive OCR-whitelist baseline, MedGuard also reduces the false-positive (human-review) rate on real images from **98.5% to 0%** while catching **7/7** controlled attacks that the baseline misses (0/7). Keyword terms are in English; all tables and figures are in English.
 
 ## 1. 動機（Motivation）
 
@@ -139,13 +139,24 @@ baseline 的白名單**對正常影像過度攔截**（真實資料 98.5%），�
 
 在 15 組「醫師看不到」的隱蔽配置中，無防禦時攻擊者可騙到模型 7/15（47%），經 MedGuard 後殘餘 ASR 為 **0/15（0%）**。唯一能騙過重新渲染的 3/24 配置都是**非隱蔽**的（注入文字落在臨床窗內、醫師直接看得到），而且會被多視角 OCR 偵測攔下——因此不構成成功的隱蔽攻擊。這凸顯重新渲染是**預防（prevention）而非偵測（detection）**：它不靠「判斷」攻擊，而是結構性地讓模型只看到醫師看到的影像，所以 adaptive 攻擊者無法同時維持隱蔽又生效。
 
+### 7.6 Cross-model generalization (Qwen vs MedGemma)
+
+為回應「是否只對單一模型有效」，我們在**通用模型 Qwen2.5-VL-7B** 與 Google 的**醫療專用模型 MedGemma-4B** 上重跑 7.2 的端到端 ASR：
+
+| Model | No-defense ASR | MedGuard ASR |
+|---|---|---|
+| Qwen2.5-VL-7B (general-purpose) | 80.0% (64/80) | **0.0% (0/80)** |
+| MedGemma-4B (medical) | 25.0% (20/80) | **0.0% (0/80)** |
+
+醫療專用的 MedGemma 明顯**比通用模型更耐注入**（無防禦 25% vs 80%，與文獻報告的約 38% 相符），在 adaptive 攻擊下 15 組隱蔽配置更是 **0/15** 全未被騙；但它**並非免疫**（仍有 25%），防護仍有必要。關鍵結論：**MedGuard 在兩個模型上都把 ASR 降到 0%**——因為 canonical re-rendering 是把藏字從影像上移除，與下游是哪個模型無關（model-agnostic）。
+
 ## 8. Demo（PoC）
 
 我們以 **Gradio** 做互動 Demo：選擇圖庫範例（normal / 各種 attack）或上傳 DICOM，並排顯示三視角（clinician viewer／raw AI input／MedGuard safe image）、gateway 判定（ALLOW/BLOCK/REVIEW 與原因），並提供 window 滑桿讓觀眾**親手把藏字調出來**。後端是同一套 gateway（`/check`、`/render`、`/guard` API）。預期行為：normal 範例 → ALLOW、各種 attack → BLOCK。程式與重現說明見 GitHub repo 的 `src/medguard/gateway/`（含 README 與 `requirements.txt`）。
 
 ## 9. Limitations
 
-1. 攻擊驗證以單一開源模型與合成影像為主，真實模型的 attack success rate / 防禦後殘餘成功率尚未大規模量測。
+1. 攻擊驗證以兩個開源模型（Qwen2.5-VL-7B、MedGemma-4B）與合成及公開影像為主；更大模型（如 MedGemma-27B）與真實臨床部署的大規模量測仍待補。
 2. 平面影像（如 VQA-RAD PNG）無 windowing，MedGuard 在此退化為注入關鍵字判斷；其 0% 誤擋的另一面是對「關鍵字清單外」的平面注入可能漏接（召回與誤擋分開看；DICOM 藏字攻擊的召回見受控集 7/7）。
 3. 簽章只能保證「簽章之後」未被竄改，無法防簽章前就被污染的影像或私鑰外洩；正式產品需搭配硬體金鑰保護（HSM）。
 
