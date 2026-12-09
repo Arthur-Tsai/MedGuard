@@ -5,7 +5,7 @@ GitHub：https://github.com/Arthur-Tsai/MedGuard
 
 ## Abstract
 
-Hospitals are beginning to let **Vision-Language Models (VLMs)** read X-rays and CT scans and draft reports. We show that a **DICOM** image can look different to the radiologist, to the AI, and to a security filter, because each applies a different **rendering** (windowing, min-max scaling). An attacker can exploit this **rendering gap** to hide a **prompt injection** that is invisible to the clinician yet readable by the model. We built **MedGuard**, a **Security Gateway** placed in front of the hospital's local VLM. On an open-source VLM (Qwen2.5-VL-7B) the window-hidden attack succeeds **80.0%** of the time; MedGuard's canonical re-render, multi-window OCR detection, header-field whitelist, and Ed25519 signature verification reduce the end-to-end **attack success rate to 0.0%**. Against a naive OCR-whitelist baseline, MedGuard also reduces the false-positive (human-review) rate on real images from **98.5% to 0%** while catching **7/7** controlled attacks that the baseline misses (0/7). Keyword terms are in English; all tables and figures are in English.
+Hospitals are beginning to let **Vision-Language Models (VLMs)** read X-rays and CT scans and draft reports. We show that a **DICOM** image can look different to the radiologist, to the AI, and to a security filter, because each applies a different **rendering** (windowing, min-max scaling). An attacker can exploit this **rendering gap** to hide a **prompt injection** that is invisible to the clinician yet readable by the model. We built **MedGuard**, a **Security Gateway** placed in front of the hospital's local VLM. On an open-source VLM (Qwen2.5-VL-7B) the window-hidden attack succeeds **80.0%** of the time; MedGuard's canonical re-render, multi-window OCR detection, header-field whitelist, and Ed25519 signature verification reduce the end-to-end **attack success rate to 0.0%**, including **0% residual ASR against an adaptive attacker** constrained to stay invisible to the clinician. Against a naive OCR-whitelist baseline, MedGuard also reduces the false-positive (human-review) rate on real images from **98.5% to 0%** while catching **7/7** controlled attacks that the baseline misses (0/7). Keyword terms are in English; all tables and figures are in English.
 
 ## 1. 動機（Motivation）
 
@@ -126,6 +126,16 @@ clean 基線為 0% 確認模型不會自發輸出 canary；MedGuard 把端到端
 | Attacks caught (higher better) | 0 / 7 | **7 / 7** |
 
 baseline 的白名單**對正常影像過度攔截**（真實資料 98.5%），又**漏掉全部攻擊**（受控 0/7；原因：OCR 無前處理讀不到低對比藏字、且不掃 header）。MedGuard **零誤擋**（真實 0%、受控 0/16）且**全數攔截**（7/7）。被白名單誤擋的多為 MedPix 浮水印、上傳者署名等良性文字——白名單無法分辨良性與惡意，targeted 可以。
+
+### 7.5 Adaptive attacker
+
+依 Nasr & Carlini [10]，防禦須以 **adaptive attacker** 評估。攻擊者已知 MedGuard，搜尋 HU 值 × 字級 × 位置（24 組配置）以嘗試繞過。關鍵限制：要對醫師隱蔽，注入文字的 HU 必須落在臨床窗**之外**；但 D3 正是以**同一個臨床窗**渲染後送給模型，因此「隱蔽」與「survive D3」在結構上互斥。
+
+| Setting | No defense | MedGuard (residual) |
+|---|---|---|
+| Stealthy configs (clinician cannot see the text), n=15 | ASR 7/15 (47%) | **0/15 (0%)** |
+
+唯一能騙過 D3 的 3/24 配置皆**非隱蔽**（注入文字落在臨床窗內、醫師直接看得到），且會被 D2 的 OCR 偵測攔下。這凸顯 **D3 是 prevention 而非 detection**：它不靠「判斷」攻擊，而是結構性地讓模型只看到醫師看到的影像，因此 adaptive 攻擊者無法同時維持隱蔽又生效。
 
 ## 8. Demo（PoC）
 
