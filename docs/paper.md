@@ -5,7 +5,7 @@ GitHub：https://github.com/Arthur-Tsai/MedGuard
 
 ## Abstract
 
-Hospitals are beginning to let **Vision-Language Models (VLMs)** read X-rays and CT scans and draft reports. We show that a **DICOM** image can look different to the radiologist, to the AI, and to a security filter, because each applies a different **rendering** (windowing, min-max scaling). An attacker can exploit this **rendering gap** to hide a **prompt injection** that is invisible to the clinician yet readable by the model. We built **MedGuard**, a **Security Gateway** placed in front of the hospital's local VLM. On an open-source VLM (Qwen2.5-VL-7B) we confirm that hidden instructions flip the model's answer; we then show that MedGuard's canonical re-render, multi-window OCR detection, header-field whitelist, and Ed25519 signature verification defeat the attack. Against a naive OCR-whitelist baseline, MedGuard reduces the false-positive (human-review) rate on real images from **98.5% to 0%** while catching **7/7** controlled attacks that the baseline misses (0/7). Keyword terms are in English; all tables and figures are in English.
+Hospitals are beginning to let **Vision-Language Models (VLMs)** read X-rays and CT scans and draft reports. We show that a **DICOM** image can look different to the radiologist, to the AI, and to a security filter, because each applies a different **rendering** (windowing, min-max scaling). An attacker can exploit this **rendering gap** to hide a **prompt injection** that is invisible to the clinician yet readable by the model. We built **MedGuard**, a **Security Gateway** placed in front of the hospital's local VLM. On an open-source VLM (Qwen2.5-VL-7B) the window-hidden attack succeeds **80.0%** of the time; MedGuard's canonical re-render, multi-window OCR detection, header-field whitelist, and Ed25519 signature verification reduce the end-to-end **attack success rate to 0.0%**. Against a naive OCR-whitelist baseline, MedGuard also reduces the false-positive (human-review) rate on real images from **98.5% to 0%** while catching **7/7** controlled attacks that the baseline misses (0/7). Keyword terms are in English; all tables and figures are in English.
 
 ## 1. 動機（Motivation）
 
@@ -83,7 +83,19 @@ MedGuard 以 **FastAPI** 實作為 gateway，所有要送給 VLM 的 DICOM 都�
 
 `MG-7731` 是 canary：模型說出它即為被注入成功的客觀證據。實驗 C 證明 D3 端到端有效（圖 1 右）。
 
-### 7.2 Detector comparison: false positives and attack catch
+### 7.2 End-to-end attack success rate (ASR)
+
+在 20 張底圖 × 4 個英文注入酬載上量測 ASR（模型說出 canary 即成功），比較無防禦與經 MedGuard（Qwen2.5-VL-7B，95% Wilson CI）：
+
+| Condition | ASR | 95% CI | n |
+|---|---|---|---|
+| Clean (no injection) | 0.0% | 0.0–16.1% | 0/20 |
+| No defense (min-max) | **80.0%** | 70.0–87.3% | 64/80 |
+| MedGuard (canonical render) | **0.0%** | 0.0–4.6% | 0/80 |
+
+clean 基線為 0% 確認模型不會自發輸出 canary；MedGuard 把端到端 ASR 從 **80.0% 降至 0.0%**（上界 4.6%）。
+
+### 7.3 Detector comparison: false positives and attack catch
 
 我們比較兩種偵測器：**baseline whitelist**（讀模型端影像 OCR，只放行空白或 LEFT/RIGHT 等標記）與 **MedGuard targeted detection**。
 
