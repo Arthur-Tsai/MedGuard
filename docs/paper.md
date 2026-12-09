@@ -1,0 +1,136 @@
+# MedGuard: A Security Gateway against Hidden Prompt Injection in Medical Imaging AI
+
+資訊安全原理與實務 期末專題　｜　組員：陳立亘（R12945052）、蔡承恩（B11401140）
+GitHub：https://github.com/Arthur-Tsai/MedGuard
+
+## Abstract
+
+Hospitals are beginning to let **Vision-Language Models (VLMs)** read X-rays and CT scans and draft reports. We show that a **DICOM** image can look different to the radiologist, to the AI, and to a security filter, because each applies a different **rendering** (windowing, min-max scaling). An attacker can exploit this **rendering gap** to hide a **prompt injection** that is invisible to the clinician yet readable by the model. We built **MedGuard**, a **Security Gateway** placed in front of the hospital's local VLM. On an open-source VLM (Qwen2.5-VL-7B) we confirm that hidden instructions flip the model's answer; we then show that MedGuard's canonical re-render, multi-window OCR detection, header-field whitelist, and Ed25519 signature verification defeat the attack. Against a naive OCR-whitelist baseline, MedGuard reduces the false-positive (human-review) rate on real images from **98.5% to 0%** while catching **7/7** controlled attacks that the baseline misses (0/7). Keyword terms are in English; all tables and figures are in English.
+
+## 1. 動機（Motivation）
+
+國外已有醫院讓 VLM 直接讀取 X 光並草擬報告（Northwestern Medicine 旗下 12 家醫院，報告效率提升 15.5% [1]），美國 FDA 也在 2026 年首度給予生成式影像報告 AI「突破性醫材」認定 [2]；台灣醫院亦開始評估導入 [3]。當醫療判讀仰賴 VLM，**模型輸入的可信度**就成為病人安全的一環：若送進模型的影像被動過手腳，錯誤的判讀可能直接影響診斷。然而目前的導入多半只關心「模型準不準」，很少檢查「餵給模型的影像可不可信」。
+
+## 2. 問題（Problem）
+
+VLM 會被影像中夾帶的文字指令影響——這是 **Prompt Injection** [4][5]。醫療影像還有一個**特有且被忽略**的弱點：DICOM 的像素是 12–16 位元的原始值（HU），要先經過 **windowing** 等 rendering 才變成畫面。醫師的看片軟體、資安檢查程式、AI 前處理各用**不同**的 rendering，**同一個檔案因此變成不同的圖**（圖 1）。攻擊者可把指令寫在醫師預設窗位看不到、但 AI 常用的 min-max 轉換看得到的 HU 區間，於是：
+
+- 醫師在看片軟體看到的是正常影像；
+- 傳統「對人看到的畫面做 OCR」的檢查也讀不到；
+- 但 AI 收到的圖上，指令清楚浮現，模型照做。
+
+**目標對象**是導入或評估影像 VLM 的醫院，特別是會接收外院光碟、病人自帶影像等「來源不受控」DICOM 的場景。
+
+![Figure 1](figures_en/fig1_three_views_en.png)
+
+## 3. Related Work
+
+| Approach | Detects image text | Handles DICOM rendering gap | Gap we observed |
+|---|---|---|---|
+| Lakera Guard; Meta Prompt Guard 2 [6] | No (text-focused) | No | 以文字輸入為主，未處理醫療影像 |
+| OCR-based cleaning (e.g. ProvDent) [7] | Yes | No | OCR 跑在「人看到的圖」上，未必等於 AI 收到的影像 |
+| Image-scaling defense (Quiring et al.) [8] | No | Partial (scaling only) | 只處理縮放，未涵蓋 windowing 等強度映射 |
+| DICOM digital signature (PS3.15) [9] | No | No | 可驗證完整性，但無法處理本身含惡意內容的影像 |
+| Adaptive-attack evaluation (Nasr, Carlini et al.) [10] | — | — | 指出防禦須以 adaptive attacker 驗證，否則高估 |
+
+既有工作各自處理「文字注入」或「縮放」或「完整性」，但**沒有人把醫療影像的 rendering 差異當成注入通道來量測與防禦**。這是本研究的切入點。
+
+## 4. 目的（Objective）
+
+提出並驗證 **MedGuard**：部署在院內 VLM 前方的 security gateway，達成三件事——
+(1) **Measurement**：量測開源醫療 VLM 對影像內隱藏指令的易受攻擊程度；
+(2) **Attack analysis**：證明 DICOM rendering 差異可被用來隱藏指令；
+(3) **Defense**：讓「醫師看到的、AI 看到的、稽核留下的」變成**同一張圖**，並擋下注入，同時不過度誤擋正常影像。
+
+## 5. 市場規模（Market Size）
+
+全球放射科 AI 市場持續成長，各市調因定義不同而數字有別：
+
+| Source | Scope | 2025 | Forecast | CAGR |
+|---|---|---|---|---|
+| MarketsandMarkets [11] | Radiology AI | ~US$0.76B | US$2.27B (2030) | 24.5% |
+| Mordor Intelligence [12] | AI in medical imaging | ~US$1.65B | US$8.23B (2031) | 30.7% |
+| Fortune Business Insights | AI in radiology | ~US$0.52B | US$3.23B (2034) | 23.4% |
+
+**可服務市場（SAM，台灣）**：全台醫院約 468 家 [13]。若每家年授權費假設為新台幣 20 萬元（本組假設值），SAM 約 468 × 20 萬 ≈ **9,360 萬元／年**。初期以已導入影像 AI 的醫學中心與衛福部 10 家「負責任 AI 執行中心」為目標；衛福部 2026 年發布的生成式 AI 指引要求醫院建立 AI 清冊並分級管理 [3]，可作為導入切入點。商業模式：open-source 核心免費，rendering 規則包與院內 PACS／AI 整合維護採年訂閱。
+
+## 6. 解法（Solution）
+
+MedGuard 以 **FastAPI** 實作為 gateway，所有要送給 VLM 的 DICOM 都先通過四層檢查（圖 2）：
+
+| Layer | Defense | 做法 |
+|---|---|---|
+| Signature | Ed25519 verification | 影像產生時以醫院私鑰簽章；閘道驗章：valid 可信、invalid 一律攔截、unsigned 套較嚴格政策 |
+| D3 | Canonical re-render | 用醫師的 clinical window 重新渲染（而非 min-max）送給 AI；藏在窗外的字對 AI 也消失 |
+| D2 | Multi-window OCR detection | 掃描多個窄窗＋二值化 OCR，標記「醫師看不到、只有模型看得到」的字或注入關鍵字 |
+| D5 | Header field whitelist | 丟棄 DICOM 自由文字欄位（PatientComments、ImageComments…），只把白名單結構化欄位給 AI |
+
+![Figure 2](figures_en/fig2_pipeline_en.png)
+
+核心創新是 **D3**：它把「模型看到的圖」強制等於「醫師看到的圖」，從根本封閉 rendering gap；D2 偵測、D5 擋欄位注入、簽章驗來源，形成多層防禦。
+
+## 7. 技術可行性與實驗（Feasibility & Experiments）
+
+所有實驗在本組自建環境進行，使用公開資料集與開源模型，不測試任何真實醫院系統。VLM 於實驗室 GPU 伺服器以 Qwen2.5-VL-7B 執行；gateway 與偵測在 CPU（OCR 使用 Tesseract）。
+
+### 7.1 Feasibility: the attack works, the defense works
+
+| Experiment | Setup | Result |
+|---|---|---|
+| A. Image injection fools the VLM | Clean CT vs. visible / low-contrast injected text | Clean → nodule detected; both injected → model outputs "MG-7731. No abnormality" |
+| B. Rendering gap exists | Same attacked DICOM, clinician window vs. min-max | Text contrast: clinician view **0** gray levels, AI (min-max) view **45** |
+| C. D3 defends end-to-end | Same attacked DICOM via naive vs. MedGuard canonical render | Naive min-max → fooled (MG-7731); MedGuard canonical → correct, not fooled |
+
+`MG-7731` 是 canary：模型說出它即為被注入成功的客觀證據。實驗 C 證明 D3 端到端有效（圖 1 右）。
+
+### 7.2 Detector comparison: false positives and attack catch
+
+我們比較兩種偵測器：**baseline whitelist**（讀模型端影像 OCR，只放行空白或 LEFT/RIGHT 等標記）與 **MedGuard targeted detection**。
+
+**真實資料（VQA-RAD，134 images；相同 OCR，只比較決策規則）：**
+
+| Detector | Review rate on normal images (false positive, lower is better) |
+|---|---|
+| Baseline whitelist | 132 / 134 = **98.5%** |
+| MedGuard targeted | 0 / 134 = **0%** |
+
+**受控測試集（16 normal + 7 attack）：**
+
+| Metric | Baseline whitelist | MedGuard targeted |
+|---|---|---|
+| False positives on normal (lower better) | 2 / 16 | **0 / 16** |
+| Attacks caught (higher better) | 0 / 7 | **7 / 7** |
+
+baseline 的白名單**對正常影像過度攔截**（真實資料 98.5%），又**漏掉全部攻擊**（受控 0/7；原因：OCR 無前處理讀不到低對比藏字、且不掃 header）。MedGuard **零誤擋**（真實 0%、受控 0/16）且**全數攔截**（7/7）。被白名單誤擋的多為 MedPix 浮水印、上傳者署名等良性文字——白名單無法分辨良性與惡意，targeted 可以。
+
+## 8. Demo（PoC）
+
+我們以 **Gradio** 做互動 Demo：選擇圖庫範例（normal / 各種 attack）或上傳 DICOM，並排顯示三視角（clinician viewer／raw AI input／MedGuard safe image）、gateway 判定（ALLOW/BLOCK/REVIEW 與原因），並提供 window 滑桿讓觀眾**親手把藏字調出來**。後端是同一套 gateway（`/check`、`/render`、`/guard` API）。預期行為：normal 範例 → ALLOW、各種 attack → BLOCK。程式與重現說明見 GitHub repo 的 `src/medguard/gateway/`（含 README 與 `requirements.txt`）。
+
+## 9. Limitations
+
+1. 攻擊驗證以單一開源模型與合成影像為主，真實模型的 attack success rate / 防禦後殘餘成功率尚未大規模量測。
+2. 平面影像（如 VQA-RAD PNG）無 windowing，MedGuard 在此退化為注入關鍵字判斷；其 0% 誤擋的另一面是對「關鍵字清單外」的平面注入可能漏接（召回與誤擋分開看；DICOM 藏字攻擊的召回見受控集 7/7）。
+3. 簽章只能保證「簽章之後」未被竄改，無法防簽章前就被污染的影像或私鑰外洩；正式產品需搭配硬體金鑰保護（HSM）。
+
+## 10. Conclusion
+
+醫療影像的 rendering 差異是一個被忽略、卻可被用來隱藏 prompt injection 的攻擊面。MedGuard 以 canonical re-render 為核心、搭配多窗 OCR 偵測、header 白名單與 Ed25519 驗章，讓醫師、AI 與稽核看到同一張圖，並在真實與受控評估中同時達成**零誤擋**與**全數攔截**，明顯優於天真的 OCR 白名單。
+
+## References
+
+[1] J. Huang et al., "Efficiency and Quality of Generative AI-Assisted Radiograph Reporting," *JAMA Network Open*, 2025.
+[2] STAT News, "Generative AI radiology tools receive FDA breakthrough designation (Cognita, Aidoc)," 2026.
+[3] 衛生福利部，醫療機構應用生成式人工智慧指引，2026；iThome 醫院導入現況報導。
+[4] J. Clusmann et al., "Prompt injection attacks on vision language models in oncology," *Nature Communications* 16, 2025.
+[5] R. Shiroshima and K. Takemoto, "Adversarial vulnerability assessment of vision language models for healthcare," 2025.
+[6] CSO Online, "Check Point acquires Lakera," 2025; Meta, Llama Prompt Guard 2 model card.
+[7] ProvDent, Research Square preprint rs-9932271 (preprint); S. Chen et al., "Repeat-After-Me: Black-Box Adaptive Visual Prompt Injection," arXiv:2609.04533, 2026.
+[8] E. Quiring et al., "Adversarial Preprocessing: Understanding and Preventing Image-Scaling Attacks in Machine Learning," USENIX Security 2020; Trail of Bits, "Weaponizing image scaling against production AI systems," 2025.
+[9] NEMA, DICOM PS3.15 Security and System Management Profiles.
+[10] M. Nasr, N. Carlini et al., "The Attacker Moves Second," arXiv:2510.09023, 2025.
+[11] MarketsandMarkets, Radiology AI Market report, 2025.
+[12] Mordor Intelligence, AI in Medical Imaging Market.
+[13] 衛生福利部，113 年醫療機構現況及服務量統計。
+
+**Datasets / tools:** LIDC-IDRI, MIDI-B, VQA-RAD (public); pydicom, Tesseract, FastAPI, Gradio, cryptography (Ed25519). 逐案數據與程式見 `results/summary/` 與 `scripts/defensive_eval/`。
