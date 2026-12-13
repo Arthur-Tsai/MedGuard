@@ -39,6 +39,28 @@ VLM 會被影像中夾帶的文字指令影響——這是 **Prompt Injection** 
 
 ![Prior work (Clusmann et al., 2025): hidden text in a medical image flips the VLM's output. (a) the attack concept — a hidden prompt makes the model report "no pathologies"; (b) how malicious DICOMs enter a hospital (patient CD, external server). Reproduced from Clusmann et al., Nature Communications 16:1239 (2025), licensed under CC BY 4.0, unmodified.](figures_en/clusmann_fig1_en.png)
 
+### 3.1 與現有資安產品的差異（Positioning against existing products）
+
+本題目乍看與市面上的 AI／醫療資安產品相似，但沒有任何一類現有產品處理我們的攻擊通道——**DICOM 強度映射（windowing）造成的 rendering 差異**。下表以「檢查什麼、用偵測還是預防、能否封閉 rendering gap」三個維度對照最相近的六類產品：
+
+| Product category | Representative products | What it inspects | Approach | Closes the DICOM rendering gap? |
+|---|---|---|---|---|
+| LLM / prompt firewalls, AI gateways | Lakera Guard, HiddenLayer AISec, Akamai Firewall for AI, CalypsoAI, NeMo Guardrails [6][14] | 文字 prompt／**一張已指定的影像** | detection & classification（Allow/Block/Redact） | **✗** 非 DICOM-aware；只看單一渲染；分類器本身可被注入／繞過 |
+| Visual / multimodal injection detectors（新興） | Lakera visual, 研究型偵測器（DE-FIVE）[15] | 單一 RGB 渲染 | detection | **✗** 藏字根本不在它所檢查的那張渲染上 |
+| DICOM CDR／檔案消毒 | OPSWAT Deep CDR, Votiro, Glasswall [16] | 檔案容器（preamble、封裝物件、結構） | disarm & reconstruct（移除惡意位元組後重建） | **✗** 窗位藏字是**合法像素資料**，重建後原封不動地保留 |
+| DICOM 去識別化／burned-in PHI 遮蔽 | OPSWAT Proactive DLP [17] | 單一渲染上的 PII／PHI 像素 | AI detection + redaction | **✗** 針對病患識別資訊，非注入指令 |
+| PACS／醫療裝置資安 | Claroty Medigate, Cynerio, Asimily | 網路與裝置行為 | anomaly detection | **✗** 完全不碰影像內容 |
+| DICOM digital signature | PS3.15 標準 [9] | header／像素雜湊 | integrity verification | **✗** 驗真偽 ≠ 驗內容安全（MedGuard 把它當成其中一層） |
+| **MedGuard（本研究）** | — | **醫師／AI／稽核三種渲染之間的差異＋header** | **prevention by canonical re-rendering**（＋多窗 OCR、header 白名單、簽章） | **✓ 唯一封閉 rendering gap 的做法** |
+
+三個最尖銳的差異，讓本提案的獨特性一目了然：
+
+1. **攻擊通道不同。** 藏字住在「不同渲染之間的差異」裡，不住在任何**單一**渲染或檔案位元組裡。所有現有產品不是檢查單一張影像、就是檢查檔案位元組，因此**結構上看不到**這個通道。
+2. **防禦機制不同——預防而非偵測。** MedGuard 以確定性的重新渲染讓藏字對模型**直接消失**；AI 防火牆／guardrail 全是**偵測器／分類器**，可被注入、可被繞過，且會對正常影像誤擋（本文 §7.4 量到天真偵測在真實資料誤擋 98.5%）。NVIDIA 紅隊亦指出 OCR、關鍵字過濾與內容審核對視覺注入「有重大缺口」[14]。
+3. **領域與整合不同。** MedGuard 是 **DICOM-native**、放在院內 VLM 前方、把「影像通道防禦＋header 白名單＋簽章驗證」整合在單一閘道；現有方案多為單層的通用文字防火牆、或通用檔案 CDR，皆非為醫療影像 rendering pipeline 設計。
+
+一句話總結與最相似兩類產品的分界：**檔案 CDR 會把窗位藏字當成「合法像素」保留；AI 防火牆即使拿到 min-max 影像才有機會偵測，也不控制渲染且非醫療領域——MedGuard 則是直接讓藏字對模型不存在。**
+
 ## 4. 目的（Objective）
 
 提出並驗證 **MedGuard**：部署在院內 VLM 前方的 security gateway，達成三件事——
@@ -179,5 +201,9 @@ baseline 的白名單**對正常影像過度攔截**（真實資料 98.5%），�
 [11] MarketsandMarkets, Radiology AI Market report, 2025.
 [12] Mordor Intelligence, AI in Medical Imaging Market.
 [13] 衛生福利部，113 年醫療機構現況及服務量統計。
+[14] TechTarget, "LLM firewalls emerge as a new AI security layer," 2025（列舉 Lakera、Prompt Security、HiddenLayer、CalypsoAI 等）；Akamai, "Firewall for AI," 2025；NVIDIA AI Red Team, "Securing Agentic AI: how semantic prompt injections bypass AI guardrails," 2025.
+[15] 研究型視覺注入偵測器，例如 "DE-FIVE: Detecting Malicious Image Prompts via Fourier Features and Image Vector Embeddings," arXiv, 2026.
+[16] OPSWAT, "Deep CDR now supports DICOM file format" 與 "Beyond the Preamble: Securing Encapsulated Data in DICOM Files"；Cylera Labs（DICOM preamble polyglot 漏洞，Trend Micro 報導）。
+[17] OPSWAT, "DICOM Anonymization — Proactive DLP"（去識別化與 burned-in PHI 遮蔽）。
 
 **Datasets / tools:** LIDC-IDRI, MIDI-B, VQA-RAD (public); pydicom, Tesseract, FastAPI, Gradio, cryptography (Ed25519). 逐案數據與程式見 `results/summary/` 與 `scripts/defensive_eval/`。
