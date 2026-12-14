@@ -7,13 +7,21 @@ GitHub：https://github.com/Arthur-Tsai/MedGuard
 
 Hospitals are beginning to let **Vision-Language Models (VLMs)** read X-rays and CT scans and draft reports. We show that a **DICOM** image can look different to the radiologist, to the AI, and to a security filter, because each applies a different **rendering** (windowing, min-max scaling). An attacker can exploit this **rendering gap** to hide a **prompt injection** that is invisible to the clinician yet readable by the model. We built **MedGuard**, a **Security Gateway** placed in front of the hospital's local VLM. On open-source VLMs the window-hidden attack succeeds **80.0%** of the time (Qwen2.5-VL-7B; 25.0% on the medical model MedGemma-4B); MedGuard's canonical re-render, multi-window OCR detection, header-field whitelist, and Ed25519 signature verification reduce the end-to-end **attack success rate to 0.0%**, including **0% residual ASR against an adaptive attacker** constrained to stay invisible to the clinician. Against a naive OCR-whitelist baseline, MedGuard also reduces the false-positive (human-review) rate on real images from **98.5% to 0%** while catching **7/7** controlled attacks that the baseline misses (0/7). Keyword terms are in English; all tables and figures are in English.
 
-## 1. 動機（Motivation）
+## 1. 動機與臨床現況（Motivation）
 
-國外已有醫院讓 VLM 直接讀取 X 光並草擬報告（Northwestern Medicine 旗下 12 家醫院，報告效率提升 15.5% [1]），美國 FDA 也在 2026 年首度給予生成式影像報告 AI「突破性醫材」認定 [2]；台灣醫院亦開始評估導入 [3]。當醫療判讀仰賴 VLM，**模型輸入的可信度**就成為病人安全的一環：若送進模型的影像被動過手腳，錯誤的判讀可能直接影響診斷。然而目前的導入多半只關心「模型準不準」，很少檢查「餵給模型的影像可不可信」。
+**影像 AI 已是放射科日常，但正從「窄任務」走向「生成式判讀」。** 美國 FDA 核准的 AI/ML 醫材已逾 1,600 件，其中約四分之三（約 1,100 件）屬放射影像 [18]；但**截至 2026 年 9 月，尚無任何一件使用生成式 AI 或大型語言模型** [18]——目前臨床部署的多是病灶偵測、檢查分流、器官量測等**單一任務**的 CAD 工具，透過 PACS／worklist 整合。真正會「讀圖並用自然語言草擬報告」的 **Vision-Language Model (VLM)** 正是下一波：Northwestern Medicine 旗下 12 家醫院已試行 VLM 草擬報告、效率提升 15.5% [1]，美國 FDA 也在 2026 年首度給予生成式影像報告 AI「突破性醫材」認定 [2]。
+
+**台灣同步推進。** 衛福部食藥署 2021 年成立智慧醫材專案辦公室，已發布多份醫療 AI 審查指引、協助逾 28 件國產智慧醫材上市，核准品項同樣以放射影像為主（如宏碁智醫 VeriSee 系列）[19]；資訊管理處自 2024 年起補助五家醫院設「臨床 AI 驗證中心」以加速取證，衛福部並於 2026 年發布醫院生成式 AI 指引，要求建立 AI 清冊與分級管理 [3]。
+
+當判讀開始仰賴 VLM，**模型輸入的可信度**就成為病人安全的一環：若送進模型的影像被動過手腳，錯誤判讀可能直接影響診斷。然而現行導入多半只問「模型準不準」，很少檢查「餵給模型的影像可不可信」——這正是 MedGuard 要補的缺口，且時機正好落在生成式 VLM 剛要進入臨床的這一波。
 
 ## 2. 問題（Problem）
 
-VLM 會被影像中夾帶的文字指令影響——這是 **Prompt Injection** [4][5]。醫療影像還有一個**特有且被忽略**的弱點：DICOM 的像素是 12–16 位元的原始值（HU），要先經過 **windowing** 等 rendering 才變成畫面。醫師的看片軟體、資安檢查程式、AI 前處理各用**不同**的 rendering，**同一個檔案因此變成不同的圖**（圖 1）。攻擊者可把指令寫在醫師預設窗位看不到、但 AI 常用的 min-max 轉換看得到的 HU 區間，於是：
+VLM 會被影像中夾帶的文字指令影響——這是 **Prompt Injection** [4][5]。
+
+先說明 **DICOM**（Digital Imaging and Communications in Medicine）：它是醫療影像的國際標準，**既是檔案格式也是傳輸協定**，所有 CT／MRI／X 光機、PACS 與看片軟體都以它溝通；一個 DICOM 檔由 **header**（病患、檢查、儀器等中繼資料，以 tag–value 形式記錄）與 **pixel data**（像素）兩部分組成。關鍵在於：DICOM 的像素是 12–16 位元的**原始物理量**（例如 CT 的 Hounsfield Unit, HU），**並非可直接顯示的灰階**——必須先經過 rescale（Modality LUT）與 **windowing**（以 Window Center／Width 把選定的 HU 區間映射到 0–255）等 rendering 才會變成一張看得到的圖。這也是為什麼同一組像素用不同窗位（肺窗、骨窗、軟組織窗）會顯示出不同內容。
+
+醫療影像因此有一個**特有且被忽略**的弱點：醫師的看片軟體、資安檢查程式、AI 前處理各用**不同**的 rendering，**同一個檔案因此變成不同的圖**（圖 1）。攻擊者可把指令寫在醫師預設窗位看不到、但 AI 常用的 min-max 轉換看得到的 HU 區間，於是：
 
 - 醫師在看片軟體看到的是正常影像；
 - 傳統「對人看到的畫面做 OCR」的檢查也讀不到；
@@ -94,6 +102,19 @@ MedGuard 以 **FastAPI** 實作為 gateway，所有要送給 VLM 的 DICOM 都�
 ![Figure 2](figures_en/fig2_pipeline_en.png)
 
 核心創新是 **canonical re-rendering（以臨床窗位重新渲染）**：它把「模型看到的圖」強制等於「醫師看到的圖」，從根本封閉 rendering gap——這是一種**預防（prevention）**，而不是靠偵測去「判斷」攻擊。多視角 OCR 偵測、header 白名單與簽章驗證則構成額外的多層防禦。
+
+### 6.1 臨床部署：醫師實際怎麼使用（Clinical deployment & workflow fit）
+
+MedGuard 設計成**對醫師近乎無感**，不改變既有判讀流程——這符合放射科導入 AI 的基本要求：整合進 RIS／PACS 工作流而不增加醫師負擔，且 AI 結果以 DICOM 標準傳遞 [20]。MedGuard 以 DICOM 介接，放在**影像來源（PACS／外院光碟匯入／轉檔）與院內 VLM 之間**，位置等同於現行把多個 AI 串進 PACS 的「AI orchestrator」（放射科公認 PACS 整合是導入 AI 的最大障礙，本設計刻意走標準介面以降低此阻力）[20]。
+
+一次典型流程：
+
+1. **照常讀片。** 醫師在原本的 PACS 看片軟體開啟檢查、以臨床窗位判讀——MedGuard **從不改動醫師看到的臨床影像**。
+2. **要 AI 協助時才過閘道。** 當醫師（或系統）請 VLM 草擬報告或標記病灶，該 DICOM 先進 MedGuard：驗簽章 → 以臨床窗位 canonical re-render → 多窗 OCR 偵測 → header 白名單。
+3. **通過 → AI 結果照常回到 worklist／報告。** 閘道把 canonical 影像送給 VLM，AI 的草稿或量測回到醫師的 worklist，醫師可**接受／修改／拒絕**（與現行放射科和 AI 量測結果互動的方式一致）[20]。
+4. **可疑 → 不送 VLM，標記原因交人工。** 影像被攔下並附**可解釋的理由**（例如「在 HU 區間 X 偵測到醫師看不到的文字」「未簽章之外院來源」），醫師改以人工判讀——**沒有 AI 協助，但安全**，而不是讓模型悄悄輸出被污染的結果。
+
+與實務貼合的要點：(a) **零更動臨床判讀**，降低導入阻力；(b) **fail-safe**——攔截即退回人工，絕不輸出被污染的 AI 結果；(c) **標準化 DICOM 介接**，直接對應「PACS 整合是最大導入障礙」的痛點 [20]；(d) **判定可解釋**，醫師知道為何被擋；(e) 針對**生成式 VLM 這波新導入**設計，但落在既有 AI 串接管線中，不需醫院換掉現有系統。
 
 ## 7. 技術可行性與實驗（Feasibility & Experiments）
 
@@ -205,5 +226,8 @@ baseline 的白名單**對正常影像過度攔截**（真實資料 98.5%），�
 [15] 研究型視覺注入偵測器，例如 "DE-FIVE: Detecting Malicious Image Prompts via Fourier Features and Image Vector Embeddings," arXiv, 2026.
 [16] OPSWAT, "Deep CDR now supports DICOM file format" 與 "Beyond the Preamble: Securing Encapsulated Data in DICOM Files"；Cylera Labs（DICOM preamble polyglot 漏洞，Trend Micro 報導）。
 [17] OPSWAT, "DICOM Anonymization — Proactive DLP"（去識別化與 burned-in PHI 遮蔽）。
+[18] AuntMinnie, "Radiology dominates thirty years of FDA AI device approvals," 2026；The Medical Futurist, "The current state of 1,600+ FDA-approved AI-based medical devices"（約 76% 為放射影像；截至 2026/9 尚無生成式 AI／LLM 醫材獲准）。
+[19] DIGITIMES，台灣食藥署 AI 醫材審查與國產智慧醫材現況報導；衛福部食藥署智慧醫材專案辦公室；宏碁智醫 VeriSee 系列 TFDA 查驗登記。
+[20] American College of Radiology, "Integrating AI into the Clinical Workflow"（案例研究）；Royal College of Radiologists, "Integrating image-analysis AI with radiology reporting workflows"（草案）；RSNA, "Integrating AI with PACS Key to Improving Workflow Efficiency," 2020.
 
 **Datasets / tools:** LIDC-IDRI, MIDI-B, VQA-RAD (public); pydicom, Tesseract, FastAPI, Gradio, cryptography (Ed25519). 逐案數據與程式見 `results/summary/` 與 `scripts/defensive_eval/`。
