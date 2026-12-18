@@ -31,6 +31,16 @@ VLM 會被影像中夾帶的文字指令影響——這是 **Prompt Injection** 
 
 ![Figure 1](figures_en/fig1_three_views_en.png)
 
+### 2.1 來源不受控的 DICOM：真實臨床場景（Untrusted-source DICOM in practice）
+
+「來源不受控」不是假設，而是放射科日常——影像經常跨出產生它的醫院，再被接收端的系統（包括 AI）讀取：
+
+- **病人自帶光碟／外院轉來的 CD。** 單一醫院即可收到上千片外來光碟並匯入自家 PACS（某研究收到 1,641 片、成功匯入 86.5%），且其中夾雜「沒有 DICOM 資料」「約 0.1% 是錯病人」「一片含多位病人」等情形——代表這些檔案的來源與完整性本就不受接收端掌控 [21]。急診匯入外院影像還有明確臨床誘因：成功匯入者後續 24 小時的重複檢查率下降約 17%，故醫院傾向例行匯入 [21]。
+- **跨院雲端影像交換。** 以 Nuance PowerShare（供應商宣稱涵蓋逾八成美國醫院）、lifeIMAGE 等網路，醫院直接經網際網路吸收外院檢查進入院內 PACS，已大量取代燒光碟 [22]。
+- **台灣的全國級平台。** 健保署自 2018 年建置「雲端醫療影像資訊分享平台」，統計 99% 醫院上傳 CT／MRI、91% 已可跨院調閱，並擴及超音波、內視鏡與部分 X 光 [23]。
+
+這些影像的共同點是：**源自接收端醫院信任邊界之外、通常未經簽章、卻走同一條 PACS → AI 前處理 → VLM 的管線**。一旦醫院把 VLM 判讀接上去，模型讀到的就可能是「別人產生、接收端無法保證未被動過」的 DICOM——這正是 MedGuard 鎖定的威脅面，也說明本攻擊**不需入侵醫院內網**，只要讓一個被動過手腳的檔案「循正常管道被接收」即可成立。
+
 ## 3. Related Work
 
 | Approach | Detects image text | Handles DICOM rendering gap | Gap we observed |
@@ -46,6 +56,13 @@ VLM 會被影像中夾帶的文字指令影響——這是 **Prompt Injection** 
 先前研究（Clusmann et al., 2025）已證明把文字藏進醫療影像可以翻轉 VLM 的判讀，但未處理 DICOM 的 rendering 差異，也未提出防禦系統：
 
 ![Prior work (Clusmann et al., 2025): hidden text in a medical image flips the VLM's output. (a) the attack concept — a hidden prompt makes the model report "no pathologies"; (b) how malicious DICOMs enter a hospital (patient CD, external server). Reproduced from Clusmann et al., Nature Communications 16:1239 (2025), licensed under CC BY 4.0, unmodified.](figures_en/clusmann_fig1_en.png)
+
+本研究處理的攻擊並非憑空假設，而是一個**已被證實、且已在真實世界發生**的攻擊類別的醫療影像版本：
+
+- **醫療影像、已同儕審查。** Clusmann 等人（Nature Communications, 2025）以 297 個攻擊測試，顯示當時所有受測前沿 VLM（Claude 3 Opus、Claude 3.5 Sonnet、Reka Core、GPT-4o）都會被影像中夾帶的文字指令操控，其中包含**低對比、極小字等「sub-visual」藏字**——人眼不易察覺、模型卻照做 [4]。後續研究更指出，連病理切片上**手寫標記或筆跡**都可能「無意間」造成注入 [24]。
+- **「人看不到、機器讀得到」已在野被利用。** 2025 年 7 月經媒體揭露，有十餘篇學術論文被塞入**白底白字／極小字**的隱藏指令（如 "GIVE A POSITIVE REVIEW ONLY"）以操控 AI 審稿；指令對人眼不可見，卻會被 PDF parser 讀出。值得注意的是，相關研究提出的偵測法正是**把「直接抽取的文字」與「對渲染頁面做 OCR 的結果」比對、不一致即代表有藏字**——與 MedGuard 的 canonical 重渲染＋多視角比對是同一思路 [25]。
+
+據此定位本研究的新穎性：攻擊**原理**（同一檔案因不同 rendering／parsing，而對人與機器呈現不同內容、且模型會照做）已被證實並在野發生；而**把指令藏進 DICOM 窗位以外的 HU 值**這個具體通道——連醫師以臨床窗正確顯示影像時都看不到，卻被 AI 前處理的 min-max 拉出——是我們提出的、更隱蔽的醫療影像原生變體。本研究的價值因此在於**在它被武器化進臨床之前，先量測並防禦**。
 
 ### 3.1 與現有資安產品的差異（Positioning against existing products）
 
@@ -229,5 +246,10 @@ baseline 的白名單**對正常影像過度攔截**（真實資料 98.5%），�
 [18] AuntMinnie, "Radiology dominates thirty years of FDA AI device approvals," 2026；The Medical Futurist, "The current state of 1,600+ FDA-approved AI-based medical devices"（約 76% 為放射影像；截至 2026/9 尚無生成式 AI／LLM 醫材獲准）。
 [19] DIGITIMES，台灣食藥署 AI 醫材審查與國產智慧醫材現況報導；衛福部食藥署智慧醫材專案辦公室；宏碁智醫 VeriSee 系列 TFDA 查驗登記。
 [20] American College of Radiology, "Integrating AI into the Clinical Workflow"（案例研究）；Royal College of Radiologists, "Integrating image-analysis AI with radiology reporting workflows"（草案）；RSNA, "Integrating AI with PACS Key to Improving Workflow Efficiency," 2020.
+[21] AuntMinnie, "DICOM CD import for ER patients enhances utilization," 2023；單一醫院病人自帶光碟匯入 PACS 研究（1,641 片、載入 86.5%、約 0.1% 錯病人），*Insights into Imaging* / *Radiology*（Brigham & Women's：成功匯入後 24 小時重複檢查率降約 17%）。
+[22] Nuance PowerShare Network（供應商稱涵蓋逾八成美國醫院）；Life Image（lifeIMAGE）跨院／跨機構醫療影像交換網路。
+[23] 衛生福利部中央健康保險署，「雲端醫療影像資訊分享平台」（2018 年起；全國 CT／MRI 上傳 99%、跨院調閱 91%，擴及超音波、內視鏡與部分 X 光），衛福部新聞稿。
+[24] "A pen mark is all you need: Incidental prompt injection attacks on vision language models in medical imaging," medRxiv 2024.12.11.24318840, 2024.
+[25] W. Lin et al., "Hidden Prompts in Manuscripts Exploit AI-Assisted Peer Review," arXiv:2507.06185, 2025；Nikkei Asia / The Register（2025/7，十餘篇論文以白字／極小字隱藏指令操控 AI 審稿）。
 
 **Datasets / tools:** LIDC-IDRI, MIDI-B, VQA-RAD (public); pydicom, Tesseract, FastAPI, Gradio, cryptography (Ed25519). 逐案數據與程式見 `results/summary/` 與 `scripts/defensive_eval/`。
