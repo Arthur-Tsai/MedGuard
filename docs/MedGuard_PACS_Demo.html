@@ -288,14 +288,14 @@
         </div>
       </div>
       <div id="liveFields" class="hidden" style="display:flex;flex-direction:column;gap:13px">
-        <div class="fld"><label id="lblBase">On-prem VLM endpoint (OpenAI-compatible)</label>
+        <div class="fld"><label id="lblBase">On-prem VLM endpoint (in-house model server)</label>
           <input id="mBase" oninput="chkExt()" placeholder="http://localhost:8000/v1   ·   http://192.168.x.x:8000/v1 (hospital LAN)"></div>
         <div class="fld"><label>Endpoint key <span style="color:var(--mut2);font-weight:400">(optional on a local server)</span></label>
           <input id="mKey" type="password" placeholder="stored only in this browser"></div>
         <div class="fld" id="fldModel"><label>Model name</label>
           <input id="mModel" placeholder="model id served by that endpoint"></div>
         <div class="warnbox hidden" id="extWarn" style="margin:0"><b>⚠ External endpoint.</b> This host is not localhost / hospital LAN. Sending a DICOM-rendered image here means it <b>leaves the hospital</b> — only for offline testing, never real patient images. In production MedGuard and the VLM both run inside the hospital.</div>
-        <div class="note"><b>Image never leaves the hospital.</b> In a real deployment MedGuard and the VLM both run on hospital GPUs; the radiologist picks an <b>approved, pre-deployed model</b> — never a free external URL. Serve MedGemma-4B / Qwen2.5-VL with vLLM / llama.cpp / Ollama (OpenAI-compatible) on an on-prem host, then the demo sends MedGuard's canonical image with <span style="font-family:var(--mono)">/chat/completions</span> + <span style="font-family:var(--mono)">image_url</span>. No anti-injection text is added to the prompt, so with MedGuard OFF the real model can actually be fooled. (An https page can't reach <span style="font-family:var(--mono)">http://localhost</span> — open the local .html file to hit a local server.)</div>
+        <div class="note"><b>Image never leaves the hospital.</b> In a real deployment MedGuard and the VLM both run on hospital GPUs; the radiologist picks an <b>approved, pre-deployed model</b> — never a free external URL. Serve MedGemma-4B / Qwen2.5-VL with vLLM / llama.cpp / Ollama — they expose a <b>standard chat-completions API</b> (the <span style="font-family:var(--mono)">/chat/completions</span> + <span style="font-family:var(--mono)">image_url</span> dialect; <b>the model runs in-house — nothing goes to OpenAI</b>). No anti-injection text is added to the prompt, so with MedGuard OFF the real model can actually be fooled. (An https page can't reach <span style="font-family:var(--mono)">http://localhost</span> — open the local .html file to hit a local server.)</div>
       </div>
     </div>
     <div class="mfoot"><button onclick="closeSettings()">Cancel</button><button class="save" onclick="saveSettings()">Save</button></div>
@@ -577,11 +577,11 @@ function setPresetUI(p){
   if(p==="medgemma"||p==="qwen"){
     $("mModel").value=DEF_MODEL[p]; $("mModel").readOnly=true;
     $("fldModel").querySelector("label").innerHTML='Approved model <span style="color:var(--mut2);font-weight:400">(fixed by hospital)</span>';
-    $("lblBase").textContent="Hospital VLM endpoint (configured by IT · OpenAI-compatible)";
+    $("lblBase").textContent="Hospital VLM endpoint (configured by IT · in-house model server)";
   }else if(p==="custom"){
     $("mModel").readOnly=false;
     $("fldModel").querySelector("label").textContent="Model name";
-    $("lblBase").textContent="On-prem VLM endpoint (OpenAI-compatible)";
+    $("lblBase").textContent="On-prem VLM endpoint (in-house model server)";
   }
   chkExt();
 }
