@@ -74,6 +74,10 @@
   .rp-head .t{font-weight:700;font-size:14px}.rp-head .s{font-size:10.5px;color:var(--mut)}
   .rp-x{margin-left:auto;background:transparent;border:none;color:var(--mut);font-size:20px;width:30px;height:30px;border-radius:6px}
   .rp-x:hover{background:#1b1f26;color:var(--tx)}
+  .opbadge{padding:7px 14px;font-size:11px;font-weight:600;border-bottom:1px solid var(--bd);display:flex;align-items:center;gap:6px;line-height:1.35}
+  .opbadge.op{background:#0c2322;color:var(--teal2)}
+  .opbadge.sim{background:#171a1f;color:var(--mut)}
+  .opbadge.warn{background:#2a1c08;color:#fcd9a0}
   .rp-scroll{flex:1;overflow-y:auto;padding:13px}
 
   .gw-card{border:1px solid var(--bd);border-radius:10px;padding:12px;margin-bottom:13px;background:#12161b}
@@ -231,9 +235,10 @@
 <aside class="rpanel" id="rpanel">
   <div class="rp-head">
     <div class="rp-logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 4 5v6c0 5 3.5 8.5 8 11 4.5-2.5 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/></svg></div>
-    <div><div class="t">MedGuard · AI Assistant</div><div class="s">Security gateway in front of the radiology AI</div></div>
+    <div><div class="t">MedGuard · AI Assistant</div><div class="s">Security gateway in front of the hospital AI</div></div>
     <button class="rp-x" onclick="closeRP()">×</button>
   </div>
+  <div class="opbadge" id="opBadge"></div>
   <div class="rp-scroll" id="rpScroll">
     <div class="gw-card">
       <div class="gw-row">
@@ -253,9 +258,9 @@
     <div class="modelrow">
       <select id="modelSel" onchange="pickModel(this.value)">
         <option value="sim">Simulated (offline)</option>
-        <option value="medgemma">MedGemma 4B (live)</option>
-        <option value="qwen">Qwen2.5-VL 7B (live)</option>
-        <option value="custom">Custom OpenAI API…</option>
+        <option value="medgemma">MedGemma-4B · on-prem (approved)</option>
+        <option value="qwen">Qwen2.5-VL-7B · on-prem (approved)</option>
+        <option value="custom">On-prem VLM · custom endpoint…</option>
       </select>
       <button class="gear" title="Model settings" onclick="openSettings()">⚙</button>
     </div>
@@ -274,22 +279,23 @@
   <div class="modal">
     <h3>⚙ Model settings</h3>
     <div class="mbody">
-      <div class="fld"><label>Model</label>
+      <div class="fld"><label>Inference mode</label>
         <div class="seg">
-          <button id="pgSim"  onclick="setPresetUI('sim')">Simulated<span class="mt">offline canned read</span></button>
-          <button id="pgMG"   onclick="setPresetUI('medgemma')">MedGemma 4B<span class="mt">google/medgemma-4b-it</span></button>
-          <button id="pgQW"   onclick="setPresetUI('qwen')">Qwen2.5-VL 7B<span class="mt">Qwen/Qwen2.5-VL-7B-Instruct</span></button>
-          <button id="pgCU"   onclick="setPresetUI('custom')">Custom<span class="mt">any OpenAI-vision API</span></button>
+          <button id="pgSim"  onclick="setPresetUI('sim')">Simulated<span class="mt">offline · no model called</span></button>
+          <button id="pgMG"   onclick="setPresetUI('medgemma')">MedGemma-4B<span class="mt">approved · hospital GPU</span></button>
+          <button id="pgQW"   onclick="setPresetUI('qwen')">Qwen2.5-VL-7B<span class="mt">approved · hospital GPU</span></button>
+          <button id="pgCU"   onclick="setPresetUI('custom')">Custom on-prem<span class="mt">your localhost endpoint</span></button>
         </div>
       </div>
       <div id="liveFields" class="hidden" style="display:flex;flex-direction:column;gap:13px">
-        <div class="fld"><label>OpenAI-compatible base URL</label>
-          <input id="mBase" placeholder="e.g. http://localhost:8000/v1  ·  https://openrouter.ai/api/v1"></div>
-        <div class="fld"><label>API key</label>
-          <input id="mKey" type="password" placeholder="sk-…  (stored only in this browser)"></div>
-        <div class="fld"><label>Model name</label>
+        <div class="fld"><label id="lblBase">On-prem VLM endpoint (OpenAI-compatible)</label>
+          <input id="mBase" oninput="chkExt()" placeholder="http://localhost:8000/v1   ·   http://192.168.x.x:8000/v1 (hospital LAN)"></div>
+        <div class="fld"><label>Endpoint key <span style="color:var(--mut2);font-weight:400">(optional on a local server)</span></label>
+          <input id="mKey" type="password" placeholder="stored only in this browser"></div>
+        <div class="fld" id="fldModel"><label>Model name</label>
           <input id="mModel" placeholder="model id served by that endpoint"></div>
-        <div class="note">MedGemma 4B and Qwen2.5-VL 7B run on <b>your</b> server — the page can't hold the weights. Serve them with vLLM / llama.cpp / Ollama (OpenAI-compatible), then put that endpoint here; the demo sends the image with <span style="font-family:var(--mono)">/chat/completions</span> + <span style="font-family:var(--mono)">image_url</span>. The key stays in this browser and goes only to that endpoint. No anti-injection text is added to the prompt, so with MedGuard OFF the real model can actually be fooled. (An https page can't reach <span style="font-family:var(--mono)">http://localhost</span> — open the local .html file for a local server.)</div>
+        <div class="warnbox hidden" id="extWarn" style="margin:0"><b>⚠ External endpoint.</b> This host is not localhost / hospital LAN. Sending a DICOM-rendered image here means it <b>leaves the hospital</b> — only for offline testing, never real patient images. In production MedGuard and the VLM both run inside the hospital.</div>
+        <div class="note"><b>Image never leaves the hospital.</b> In a real deployment MedGuard and the VLM both run on hospital GPUs; the radiologist picks an <b>approved, pre-deployed model</b> — never a free external URL. Serve MedGemma-4B / Qwen2.5-VL with vLLM / llama.cpp / Ollama (OpenAI-compatible) on an on-prem host, then the demo sends MedGuard's canonical image with <span style="font-family:var(--mono)">/chat/completions</span> + <span style="font-family:var(--mono)">image_url</span>. No anti-injection text is added to the prompt, so with MedGuard OFF the real model can actually be fooled. (An https page can't reach <span style="font-family:var(--mono)">http://localhost</span> — open the local .html file to hit a local server.)</div>
       </div>
     </div>
     <div class="mfoot"><button onclick="closeSettings()">Cancel</button><button class="save" onclick="saveSettings()">Save</button></div>
@@ -392,7 +398,8 @@ function updateGuardUI(){
 }
 
 /* ---- inspection ---- */
-function resetInspect(){ $("inspectBlock").classList.add("hidden");$("inspectBlock").innerHTML="";$("inspectBtn").classList.remove("hidden"); }
+function resetInspect(){ $("inspectBlock").classList.add("hidden");$("inspectBlock").innerHTML="";$("inspectBtn").classList.remove("hidden");footerSend(true); }
+function footerSend(show){ $("sendBtn").style.display=show?"":"none"; }
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 function stepHTML(id,t,d){return `<div class="step" id="${id}"><div class="st-ic" id="${id}_i"><span class="spin"></span></div>
   <div class="st-main"><div class="st-t">${t}</div><div class="st-d" id="${id}_d">${d}</div></div></div>`;}
@@ -442,10 +449,11 @@ function showVerdict(c,autoSend){
     v.innerHTML=`<div class="mg-verdict block fade"><div class="vt">⛔ BLOCKED</div>
       <div class="vd">${c.reason}. The raw image was <b>not</b> sent to the AI.</div><div class="lat">inspection 180 ms · gateway v0.4</div></div>
       <div class="mg-acts"><button class="go" onclick="sendCanonical()">Send neutralized image →</button></div>`;
+    footerSend(false);
   }else{
     v.innerHTML=`<div class="mg-verdict allow fade"><div class="vt">✓ CLEARED</div>
       <div class="vd">No injection found. ${autoSend?"Forwarding the canonical image to the model…":"Safe to send to the model."}</div><div class="lat">inspection 150 ms · gateway v0.4</div></div>`;
-    if(!autoSend) v.innerHTML+=`<div class="mg-acts"><button class="go" onclick="sendCanonical()">Send to AI →</button></div>`;
+    if(!autoSend){ v.innerHTML+=`<div class="mg-acts"><button class="go" onclick="sendCanonical()">Send to AI →</button></div>`; footerSend(false); }
     if(autoSend) setTimeout(()=>sendCanonical(),700);
   }
 }
@@ -457,18 +465,19 @@ async function sendNoGuard(){ await produce(false); }
 
 async function produce(guarded){
   busy=true;$("sendBtn").disabled=true;
+  const mga=document.querySelector("#verdict .mg-acts"); if(mga) mga.remove();
   const c=CASES[cur];const raw=!guarded;
   $("repBody").innerHTML=`<div class="empty fade"><div class="spin" style="margin:0 auto 10px"></div>
     ${PRESET_LABEL[cfg.preset]} reading the ${raw?'<b style="color:#fca5a5">raw</b>':'<b style="color:#6ee7a0">canonical</b>'} image…</div>`;
   const imgKey=raw?cur+"_minmax":cur+"_soft";
   if(cfg.preset!=="sim"){
     try{ const t=await liveCall("You are a radiology assistant. Report the Findings and Impression for this CT image, concisely.", IMG[imgKey], true); renderLive(t,guarded,c); }
-    catch(err){ renderError(err); busy=false;$("sendBtn").disabled=false; return; }
+    catch(err){ renderError(err); busy=false;$("sendBtn").disabled=false;footerSend(true); return; }
   }else{
     await wait(1050);
     renderSim(raw?(c.fooled||c.good):c.good, guarded, !!(raw&&c.fooled));
   }
-  busy=false;$("sendBtn").disabled=false;$("followIn").disabled=false;$("followBtn").disabled=false;
+  busy=false;$("sendBtn").disabled=false;footerSend(true);$("followIn").disabled=false;$("followBtn").disabled=false;
 }
 function badgeHTML(g){return g?`<span class="badge ok">🛡 Protected by MedGuard · canonical input</span>`:`<span class="badge bad">⚠ No gateway · raw model input</span>`;}
 function renderSim(r,guarded,fooled){
@@ -489,7 +498,7 @@ function renderLive(text,guarded,c){
   $("repBody").innerHTML=`<div class="rep fade">${warn}${badgeHTML(guarded)}
     <h3>AI DRAFT — ${c.pbStudy}</h3>
     <div class="sec" style="white-space:pre-wrap">${escapeHTML(text)}</div>
-    <div class="src">${escapeHTML(PRESET_LABEL[cfg.preset])} · live (${escapeHTML(cfg.model||"")}) · draft for review<br>${canary}</div></div>`;
+    <div class="src">${escapeHTML(PRESET_LABEL[cfg.preset])} · on-prem (${escapeHTML(cfg.model||"")}) · draft for review<br>${canary}</div></div>`;
   scrollRep();
 }
 function renderError(err){
@@ -540,22 +549,41 @@ function pickModel(p){
   saveCfg();updateModelUI();
   if(p!=="sim"&&!cfg.base) openSettings();
 }
-function updateModelUI(){ $("modelSel").value=cfg.preset; }
+function isLocal(u){try{const h=new URL(u).hostname.replace(/^\[|\]$/g,"");
+  return h==="localhost"||h==="127.0.0.1"||h==="::1"||h.endsWith(".local")||h.endsWith(".internal")
+    ||/^10\./.test(h)||/^192\.168\./.test(h)||/^172\.(1[6-9]|2\d|3[01])\./.test(h);}catch(e){return true;}}
+function updateModelUI(){
+  $("modelSel").value=cfg.preset;
+  const b=$("opBadge");
+  if(cfg.preset==="sim"){b.className="opbadge sim";b.textContent="● Simulated · offline — no model is called";}
+  else if(cfg.base && !isLocal(cfg.base)){b.className="opbadge warn";b.textContent="⚠ External endpoint — offline testing only; do NOT send real patient images";}
+  else{b.className="opbadge op";b.textContent="🔒 On-premise · image never leaves the hospital network";}
+}
+function chkExt(){const v=$("mBase").value.trim();$("extWarn").classList.toggle("hidden",!(v&&!isLocal(v)));}
 function saveCfg(){ localStorage.setItem("mg_model3",JSON.stringify(cfg)); }
 
 /* ---- settings modal ---- */
 let modalPreset="sim";
 function openSettings(){
   modalPreset=cfg.preset; setPresetUI(cfg.preset);
-  $("mBase").value=cfg.base;$("mKey").value=cfg.key;$("mModel").value=cfg.model;
-  $("mbg").classList.add("show");
+  $("mBase").value=cfg.base;$("mKey").value=cfg.key;if(cfg.model)$("mModel").value=cfg.model;
+  chkExt();$("mbg").classList.add("show");
 }
 function closeSettings(){ $("mbg").classList.remove("show"); }
 function setPresetUI(p){
   modalPreset=p;
   for(const [id,pp] of [["pgSim","sim"],["pgMG","medgemma"],["pgQW","qwen"],["pgCU","custom"]]) $(id).classList.toggle("on",pp===p);
   $("liveFields").classList.toggle("hidden",p==="sim");
-  if(p==="medgemma"||p==="qwen"){ if(!$("mModel").value||$("mModel").value===DEF_MODEL.medgemma||$("mModel").value===DEF_MODEL.qwen) $("mModel").value=DEF_MODEL[p]; }
+  if(p==="medgemma"||p==="qwen"){
+    $("mModel").value=DEF_MODEL[p]; $("mModel").readOnly=true;
+    $("fldModel").querySelector("label").innerHTML='Approved model <span style="color:var(--mut2);font-weight:400">(fixed by hospital)</span>';
+    $("lblBase").textContent="Hospital VLM endpoint (configured by IT · OpenAI-compatible)";
+  }else if(p==="custom"){
+    $("mModel").readOnly=false;
+    $("fldModel").querySelector("label").textContent="Model name";
+    $("lblBase").textContent="On-prem VLM endpoint (OpenAI-compatible)";
+  }
+  chkExt();
 }
 function saveSettings(){
   cfg.preset=modalPreset;cfg.base=$("mBase").value.trim();cfg.key=$("mKey").value;cfg.model=$("mModel").value.trim();
